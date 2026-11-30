@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store-context";
 import { buildReceiptHtml, printHtml } from "@/lib/receipt";
 import { buildPixBRCode } from "@/lib/pix-brcode";
 import { daysOverdue } from "@/lib/credit";
+import { buildProductIndex, searchProducts, normalizeSearch } from "@/lib/product-search";
 import {
   cacheProducts,
   getCachedProducts,
@@ -323,6 +324,8 @@ export default function Pdv() {
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [kits, setKits] = useState<KitOption[]>([]);
   const [search, setSearch] = useState("");
+  // qual resultado da busca está marcado (setas ↑ ↓; Enter adiciona ele)
+  const [highlight, setHighlight] = useState(0);
   const cartStorageKey = `pdv-cart-${store.id}`;
   const [cart, setCart] = useState<CartLine[]>(() => {
     if (typeof window === "undefined") return [];
@@ -730,20 +733,19 @@ export default function Pdv() {
 
   const qtyPrefix = useMemo(() => parseQtyPrefix(search), [search]);
 
-  const filtered = useMemo(() => {
-    const raw = qtyPrefix ? qtyPrefix.rest : search;
-    const q = raw.trim().toLowerCase();
-    if (!q) return [];
-    return products
-      .filter((p) => p.name.toLowerCase().includes(q) || (p.barcode && p.barcode.includes(q)))
-      .slice(0, 8);
-  }, [search, qtyPrefix, products]);
+  const productIndex = useMemo(() => buildProductIndex(products), [products]);
+  const matches = useMemo(
+    () => searchProducts(productIndex, qtyPrefix ? qtyPrefix.rest : search),
+    [productIndex, search, qtyPrefix],
+  );
+  // a lista rola; acima disso é melhor digitar mais uma palavra
+  const MAX_RESULTS = 60;
+  const filtered = useMemo(() => matches.slice(0, MAX_RESULTS), [matches]);
 
   const filteredKits = useMemo(() => {
-    const raw = qtyPrefix ? qtyPrefix.rest : search;
-    const q = raw.trim().toLowerCase();
+    const q = normalizeSearch(qtyPrefix ? qtyPrefix.rest : search);
     if (!q) return [];
-    return kits.filter((k) => k.name.toLowerCase().includes(q)).slice(0, 4);
+    return kits.filter((k) => q.split(" ").every((w) => normalizeSearch(k.name).includes(w))).slice(0, 4);
   }, [search, qtyPrefix, kits]);
 
   const breadProducts = useMemo(
@@ -855,14 +857,20 @@ export default function Pdv() {
   }
 
   function handleSearchKeyDown(e: KeyboardEvent<HTMLInputElement>) {
-    if (e.key !== "Enter") return;
-    if (filtered.length > 0) {
+    const total = filtered.length + filteredKits.length;
+    if (e.key === "ArrowDown" || e.key === "ArrowUp") {
+      if (total === 0) return;
       e.preventDefault();
-      addToCart(filtered[0], qtyPrefix?.qty);
-    } else if (filteredKits.length > 0) {
-      e.preventDefault();
-      addKitToCart(filteredKits[0], qtyPrefix?.qty);
+      const next = Math.min(total - 1, Math.max(0, highlight + (e.key === "ArrowDown" ? 1 : -1)));
+      setHighlight(next);
+      document.getElementById(`pdv-res-${next}`)?.scrollIntoView({ block: "nearest" });
+      return;
     }
+    if (e.key !== "Enter" || total === 0) return;
+    e.preventDefault();
+    const idx = Math.min(highlight, total - 1);
+    if (idx < filtered.length) addToCart(filtered[idx], qtyPrefix?.qty);
+    else addKitToCart(filteredKits[idx - filtered.length], qtyPrefix?.qty);
   }
 
   // Roda direto no onChange (síncrono) em vez de useEffect: um leitor de código
@@ -871,6 +879,7 @@ export default function Pdv() {
   // item acabava entrando 2x — uma vez por aqui, outra pelo handleSearchKeyDown.
   function handleSearchChange(value: string) {
     setQuickAddOpen(false);
+    setHighlight(0);
     const parsed = parseQtyPrefix(value);
     const raw = parsed ? parsed.rest : value;
     const q = raw.trim();
@@ -1844,11 +1853,20 @@ export default function Pdv() {
                 <p className="px-4 py-3 text-sm text-white/40">Carregando…</p>
               ) : filtered.length > 0 || filteredKits.length > 0 ? (
                 <>
-                  {filtered.map((p) => (
+                  <p className="border-b border-white/[0.06] bg-white/[0.03] px-4 py-1.5 text-xs text-white/40">
+                    {matches.length > filtered.length
+                      ? `Mostrando ${filtered.length} de ${matches.length} produtos — digite mais uma palavra pra afinar`
+                      : `${filtered.length + filteredKits.length} resultado${filtered.length + filteredKits.length === 1 ? "" : "s"}`}
+                    {filtered.length + filteredKits.length > 1 ? " · role a lista ou use ↑ ↓ e Enter" : ""}
+                  </p>
+                  <div className="max-h-[55vh] overflow-y-auto overscroll-contain">
+                  {filtered.map((p, i) => (
                     <button
                       key={p.id}
+                      id={`pdv-res-${i}`}
                       onClick={() => addToCart(p, qtyPrefix?.qty)}
-                      className="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm transition hover:bg-white/[0.06]"
+                      onMouseMove={() => setHighlight(i)}
+                      className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition ${highlight === i ? "bg-white/[0.10]" : ""}`}
                     >
                       <span className="flex items-center gap-1.5 text-[#F5F3EF]">
                         {p.name}
@@ -1865,12 +1883,14 @@ export default function Pdv() {
                       </span>
                     </button>
                   ))}
-                  {filteredKits.map((k) => (
+                  {filteredKits.map((k, i) => (
                     <button
                       key={k.id}
+                      id={`pdv-res-${filtered.length + i}`}
                       onClick={() => addKitToCart(k, qtyPrefix?.qty)}
+                      onMouseMove={() => setHighlight(filtered.length + i)}
                       disabled={k.buildable <= 0}
-                      className="flex w-full items-center justify-between border-t border-white/[0.06] px-4 py-2.5 text-left text-sm transition hover:bg-white/[0.06] disabled:cursor-not-allowed disabled:opacity-50"
+                      className={`flex w-full items-center justify-between border-t border-white/[0.06] px-4 py-2.5 text-left text-sm transition disabled:cursor-not-allowed disabled:opacity-50 ${highlight === filtered.length + i ? "bg-white/[0.10]" : ""}`}
                     >
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B98CFF]/15 px-2 py-0.5 text-xs font-semibold text-[#B98CFF]">
                         Kit
@@ -1881,6 +1901,7 @@ export default function Pdv() {
                       </span>
                     </button>
                   ))}
+                  </div>
                   {qtyPrefix && (
                     <p className="flex items-center gap-1.5 border-t border-white/[0.06] bg-white/[0.03] px-4 py-1.5 text-xs text-white/40">
                       {qtyPrefix.mode === "peso" ? (
