@@ -261,11 +261,28 @@ export default function Pedidos() {
 
   async function handleStatusChange(order: Order, status: string) {
     if (status === "cancelado") {
+      const aviso =
+        order.channel === "balcao"
+          ? "O estoque volta e, se foi no fiado, a dívida sai da conta do cliente. Não dá pra desfazer.\n\n"
+          : "";
       const reason = window.prompt(
-        `Por que está cancelando o pedido de ${order.customer_name}?\n\n${CANCEL_REASONS.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\nDigite o número ou escreva o motivo:`,
+        `${aviso}Por que está cancelando o pedido de ${order.customer_name}?\n\n${CANCEL_REASONS.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n\nDigite o número ou escreva o motivo:`,
       );
       if (reason === null) return;
       const picked = CANCEL_REASONS[Number(reason) - 1] ?? reason.trim();
+      // venda de balcão: cancelar tem que devolver estoque e fiado, não só
+      // trocar o status — quem faz isso é o estorno no banco
+      if (order.channel === "balcao") {
+        const { error } = await getSupabase().rpc("pdv_void_sale", { p_order_id: order.id, p_reason: picked || null });
+        if (error) {
+          window.alert("Não deu pra cancelar: " + error.message);
+          return;
+        }
+        setOrders((prev) =>
+          prev.map((o) => (o.id === order.id ? { ...o, status, cancel_reason: picked || null } : o)),
+        );
+        return;
+      }
       setOrders((prev) =>
         prev.map((o) => (o.id === order.id ? { ...o, status, cancel_reason: picked || null } : o)),
       );
@@ -757,6 +774,7 @@ export default function Pedidos() {
                         value={order.status}
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => handleStatusChange(order, e.target.value)}
+                        disabled={order.channel === "balcao" && order.status === "cancelado"}
                         className={`rounded-full border-0 px-3 py-1 text-xs font-medium print:hidden ${STATUS_STYLES[order.status] ?? ""}`}
                       >
                         {STATUS_OPTIONS.map((s) => (

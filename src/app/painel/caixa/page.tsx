@@ -24,6 +24,7 @@ type CashSession = {
   revenue_by_payment: Record<string, number> | null;
   opened_by: string | null;
   closed_by: string | null;
+  credit_cash: number | null;
 };
 
 type CashSummary = {
@@ -31,6 +32,7 @@ type CashSummary = {
   revenue_total: number;
   expected_cash: number;
   revenue_by_payment: Record<string, number>;
+  credit_cash: number;
 };
 
 type CashMovement = {
@@ -88,7 +90,7 @@ export default function Caixa() {
       supabase
         .from("cash_sessions")
         .select(
-          "id, opening_amount, status, opened_at, closed_at, closing_amount_declared, expected_cash, cash_difference, revenue_total, revenue_by_payment, opened_by, closed_by",
+          "id, opening_amount, status, opened_at, closed_at, closing_amount_declared, expected_cash, cash_difference, revenue_total, revenue_by_payment, opened_by, closed_by, credit_cash",
         )
         .eq("store_id", store.id)
         .eq("status", "aberto")
@@ -96,12 +98,12 @@ export default function Caixa() {
       supabase
         .from("cash_sessions")
         .select(
-          "id, opening_amount, status, opened_at, closed_at, closing_amount_declared, expected_cash, cash_difference, revenue_total, revenue_by_payment, opened_by, closed_by",
+          "id, opening_amount, status, opened_at, closed_at, closing_amount_declared, expected_cash, cash_difference, revenue_total, revenue_by_payment, opened_by, closed_by, credit_cash",
         )
         .eq("store_id", store.id)
         .eq("status", "fechado")
         .order("closed_at", { ascending: false })
-        .limit(20),
+        .limit(120),
     ]);
 
     setOpenSession(openRows ?? null);
@@ -207,6 +209,7 @@ export default function Caixa() {
     revenue_by_payment: Record<string, number> | null;
     opened_by: string | null;
     closed_by: string | null;
+    credit_cash: number | null;
   }) {
     const paperMm = store.receipt_paper_mm || 55;
     const paymentHtml = session.revenue_by_payment
@@ -248,9 +251,10 @@ export default function Caixa() {
       <p class="row"><span>Faturamento total</span><span>${formatCurrency(session.revenue_total ?? 0)}</span></p>
       ${paymentHtml}
       <div class="divider"></div>
+      ${session.credit_cash ? `<p class="row"><span>Fiado receb. dinheiro</span><span>${formatCurrency(session.credit_cash)}</span></p>` : ""}
       <p class="row"><span>Esperado em dinheiro</span><span>${formatCurrency(session.expected_cash ?? 0)}</span></p>
-      <p class="row"><span>Contado</span><span>${formatCurrency(session.closing_amount_declared ?? 0)}</span></p>
-      <p class="total"><span>Diferença</span><span>${formatCurrency(session.cash_difference ?? 0)}</span></p>
+      <p class="row"><span>Contado</span><span>${session.closing_amount_declared === null ? "sem contagem" : formatCurrency(session.closing_amount_declared)}</span></p>
+      <p class="total"><span>Diferença</span><span>${session.cash_difference === null ? "—" : formatCurrency(session.cash_difference)}</span></p>
       </body></html>
     `;
     printHtml(html);
@@ -293,6 +297,7 @@ export default function Caixa() {
       cash_difference: diff,
       revenue_total: result?.revenue_total ?? null,
       revenue_by_payment: summary?.revenue_by_payment ?? null,
+      credit_cash: summary?.credit_cash ?? null,
     });
     setDeclaredAmount("");
     loadAll();
@@ -359,7 +364,7 @@ export default function Caixa() {
                 {summary && (
                   <div className="mt-3 grid grid-cols-3 gap-3 border-t border-white/[0.06] pt-3">
                     <div>
-                      <p className="text-[11px] text-white/35">Vendas hoje</p>
+                      <p className="text-[11px] text-white/35">Vendas desde a abertura</p>
                       <p className="text-lg font-bold tabular-nums text-white">{summary.orders_count}</p>
                     </div>
                     <div>
@@ -370,6 +375,11 @@ export default function Caixa() {
                       <p className="text-[11px] text-white/35">Dinheiro esperado</p>
                       <p className="text-lg font-bold tabular-nums text-white">{formatCurrency(summary.expected_cash)}</p>
                     </div>
+                    <p className="col-span-3 text-xs text-white/40">
+                      Fiado recebido em dinheiro desde a abertura:{" "}
+                      <span className="font-semibold tabular-nums text-white/70">{formatCurrency(summary.credit_cash)}</span>{" "}
+                      (já está dentro do dinheiro esperado)
+                    </p>
                   </div>
                 )}
               </Section>
@@ -435,7 +445,7 @@ export default function Caixa() {
               <Section dot={COLOR_HEX.negative} label="Fechar caixa">
                 <p className="text-sm text-white/50">
                   Conte o dinheiro de verdade no caixa e informe abaixo — o sistema compara com o esperado (valor
-                  inicial + vendas em dinheiro do PDV + reforços − sangrias).
+                  inicial + vendas em dinheiro do PDV + fiado recebido em dinheiro + reforços − sangrias).
                 </p>
                 {summary && (
                   <p className="mt-1 text-sm text-white/60">
@@ -504,8 +514,10 @@ export default function Caixa() {
             {history.length === 0 && <p className="text-sm text-white/35">Nenhum caixa fechado ainda.</p>}
             <div className="space-y-2">
               {history.map((s) => {
-                const diffHex =
-                  Math.abs(s.cash_difference ?? 0) < 0.5
+                const semContagem = s.closing_amount_declared === null;
+                const diffHex = semContagem
+                  ? COLOR_HEX.warning
+                  : Math.abs(s.cash_difference ?? 0) < 0.5
                     ? COLOR_HEX.positive
                     : (s.cash_difference ?? 0) > 0
                       ? COLOR_HEX.accent
@@ -517,7 +529,9 @@ export default function Caixa() {
                         {formatDateTime(s.opened_at)} até {s.closed_at ? formatDateTime(s.closed_at) : "—"}
                       </span>
                       <span className="font-medium" style={{ color: diffHex }}>
-                        {Math.abs(s.cash_difference ?? 0) < 0.5
+                        {semContagem
+                          ? "Fechado sem contagem"
+                          : Math.abs(s.cash_difference ?? 0) < 0.5
                           ? "Bateu certinho"
                           : (s.cash_difference ?? 0) > 0
                             ? `Sobrou ${formatCurrency(s.cash_difference ?? 0)}`
@@ -525,8 +539,9 @@ export default function Caixa() {
                       </span>
                     </div>
                     <p className="mt-1 text-white/40">
-                      Esperado {formatCurrency(s.expected_cash ?? 0)} · Contado {formatCurrency(s.closing_amount_declared ?? 0)} ·
+                      Esperado {formatCurrency(s.expected_cash ?? 0)} · Contado {semContagem ? "não contado" : formatCurrency(s.closing_amount_declared ?? 0)} ·
                       Faturamento total {formatCurrency(s.revenue_total ?? 0)}
+                      {s.credit_cash ? ` · Fiado recebido em dinheiro ${formatCurrency(s.credit_cash)}` : ""}
                     </p>
                     {s.revenue_by_payment && Object.keys(s.revenue_by_payment).length > 0 && (
                       <p className="mt-1 text-xs text-white/30">

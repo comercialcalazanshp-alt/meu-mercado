@@ -14,6 +14,7 @@ type Order = {
   status: string;
   channel: string | null;
   payment_method: string | null;
+  payment_split: { method: string; amount: number }[] | null;
   created_at: string;
   delivered_at: string | null;
   delivered_by: string | null;
@@ -721,7 +722,7 @@ export default function Dashboard() {
         fetchAllPages<Order>((from, to) =>
           supabase
             .from("orders")
-            .select("id, items, total, discount_amount, status, channel, payment_method, created_at, delivered_at, delivered_by, delivery_payout_settled")
+            .select("id, items, total, discount_amount, status, channel, payment_method, payment_split, created_at, delivered_at, delivered_by, delivery_payout_settled")
             .eq("store_id", store.id)
             .gte("created_at", prevSince.toISOString())
             .lt("created_at", until.toISOString())
@@ -1024,7 +1025,13 @@ export default function Dashboard() {
   // Tira do lucro a venda fiado nova do período (custo já foi descontado
   // acima, então só falta tirar a receita) e soma pagamento de fiado antigo
   // recebido agora (dinheiro real entrando, mesmo de venda de outro período).
-  const fiadoRevenueInPeriod = orders.filter((o) => o.payment_method === "fiado").reduce((s, o) => s + o.total, 0);
+  // inclui a parte fiado das vendas com pagamento dividido — esse pedaço
+  // também ainda não entrou em dinheiro
+  const fiadoRevenueInPeriod = orders.reduce((s, o) => {
+    if (o.payment_method === "fiado") return s + o.total;
+    if (o.payment_method !== "dividido") return s;
+    return s + (o.payment_split ?? []).filter((p) => p.method === "fiado").reduce((t, p) => t + Number(p.amount), 0);
+  }, 0);
   const creditPaymentsInPeriod = creditPayments.reduce((s, c) => s + Number(c.amount), 0);
   // Parte de dinheiro: só conta o que de fato entrou (creditPaymentsInPeriod).
   // Por isso parte do lucro ANTES do desconto de fiado — o desconto já fica
