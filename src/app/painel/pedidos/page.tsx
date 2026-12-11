@@ -959,7 +959,8 @@ export default function Pedidos() {
                       )}
 
                     <div className="mt-3 flex flex-wrap items-center gap-2 border-t border-slate-100 pt-3 print:hidden dark:border-slate-800">
-                      {!isEditing && (
+                      {/* mesma regra de adjust_order_items (v153): venda do PDV se corrige cancelando e refazendo */}
+                      {!isEditing && order.channel !== "balcao" && (order.status === "pendente" || order.status === "confirmado") && (
                         <button
                           onClick={(e) => {
                             e.stopPropagation();

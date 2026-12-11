@@ -28,6 +28,7 @@ async function fetchAllRows<T>(
 }
 
 type OrderRow = {
+  id: string;
   total: number;
   discount_amount: number | null;
   items: { name: string; quantity: number; line_total?: number; price: number; product_id?: string }[];
@@ -36,6 +37,21 @@ type OrderRow = {
   payment_split: { method: string; amount: number }[] | null;
   created_at: string;
 };
+
+// Custo unitário anotado no dia de cada venda (tabela order_costs) — a margem
+// de uma venda passada não pode mudar porque o custo do produto mudou depois.
+async function fetchSoldCosts(storeId: string, since: string) {
+  const rows = await fetchAllRows<{ order_id: string; unit_costs: Record<string, number> }>((from, to) =>
+    getSupabaseAdmin()
+      .from("order_costs")
+      .select("order_id, unit_costs, orders!inner(created_at)")
+      .eq("store_id", storeId)
+      .gte("orders.created_at", since)
+      .order("order_id")
+      .range(from, to),
+  );
+  return new Map(rows.map((r) => [r.order_id, r.unit_costs]));
+}
 
 type ProductRow = {
   id: string;
@@ -65,7 +81,7 @@ async function buildStoreSummary(storeId: string, storeName: string) {
     fetchAllRows<OrderRow>((from, to) =>
       admin
         .from("orders")
-        .select("total, discount_amount, items, status, payment_method, payment_split, created_at")
+        .select("id, total, discount_amount, items, status, payment_method, payment_split, created_at")
         .eq("store_id", storeId)
         .gte("created_at", monthStart)
         .range(from, to),
@@ -85,6 +101,7 @@ async function buildStoreSummary(storeId: string, storeName: string) {
   ]);
 
   const profit = profitRes.data?.[0];
+  const soldCosts = await fetchSoldCosts(storeId, monthStart);
   const productById = new Map(products.map((p) => [p.id, p]));
 
   const validOrders = orders.filter((o) => o.status !== "cancelado");
@@ -119,8 +136,9 @@ async function buildStoreSummary(storeId: string, storeName: string) {
       cur.revenue += lineTotal;
       cur.qty += item.quantity;
       const prod = item.product_id ? productById.get(item.product_id) : undefined;
-      if (prod?.cost_price != null) {
-        cur.cost += Number(prod.cost_price) * item.quantity;
+      const unitCost = (item.product_id ? soldCosts.get(o.id)?.[item.product_id] : undefined) ?? prod?.cost_price;
+      if (unitCost != null) {
+        cur.cost += Number(unitCost) * item.quantity;
         cur.hasCost = true;
       }
       productAgg.set(item.name, cur);
@@ -332,7 +350,7 @@ async function runTool(storeId: string, name: string, args: Record<string, unkno
     const orders = await fetchAllRows<OrderRow>((from, to) =>
       admin
         .from("orders")
-        .select("total, discount_amount, items, status, payment_method, payment_split, created_at")
+        .select("id, total, discount_amount, items, status, payment_method, payment_split, created_at")
         .eq("store_id", storeId)
         .gte("created_at", since)
         .range(from, to),
@@ -345,6 +363,7 @@ async function runTool(storeId: string, name: string, args: Record<string, unkno
         .range(from, to),
     );
     const productById = new Map(products.map((p) => [p.id, p]));
+    const soldCosts = await fetchSoldCosts(storeId, since);
     const valid = orders.filter((o) => o.status !== "cancelado");
     const revenue = valid.reduce((s, o) => s + Number(o.total), 0);
 
@@ -366,8 +385,9 @@ async function runTool(storeId: string, name: string, args: Record<string, unkno
         cur.revenue += lineTotal;
         cur.qty += item.quantity;
         const prod = item.product_id ? productById.get(item.product_id) : undefined;
-        if (prod?.cost_price != null) {
-          cur.cost += Number(prod.cost_price) * item.quantity;
+        const unitCost = (item.product_id ? soldCosts.get(o.id)?.[item.product_id] : undefined) ?? prod?.cost_price;
+        if (unitCost != null) {
+          cur.cost += Number(unitCost) * item.quantity;
           cur.hasCost = true;
         }
         productAgg.set(item.name, cur);
