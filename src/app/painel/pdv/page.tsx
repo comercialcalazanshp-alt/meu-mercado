@@ -783,6 +783,11 @@ export default function Pdv() {
   const splitSum = splitAmounts.reduce((a, b) => a + b, 0);
   const splitDiff = Math.round((total - splitSum) * 100) / 100;
   const splitHasFiado = splitPayments.some((p, i) => p.method === "fiado" && splitAmounts[i] > 0);
+  // Valor que o QR Pix precisa cobrar: a venda toda, ou só a(s) parte(s) em Pix
+  // quando o pagamento está dividido.
+  const pixAmount = splitMode
+    ? Math.round(splitPayments.reduce((sum, p, i) => sum + (p.method === "pix" ? splitAmounts[i] : 0), 0) * 100) / 100
+    : total;
 
   // Pão não entra no crediário: a parte da compra que é pão tem que ser paga
   // na hora. breadTotal = quanto do carrinho é pão; fiadoMax = o máximo que
@@ -1138,7 +1143,7 @@ export default function Pdv() {
     setPixQrLabel(null);
     setInterCharge(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [total]);
+  }, [pixAmount]);
 
   // Enquanto espera o cliente pagar no Pix automático, pergunta ao servidor
   // (que pergunta ao Mercado Pago) a cada 3 segundos se o dinheiro já chegou.
@@ -1192,7 +1197,7 @@ export default function Pdv() {
   // Pix automático: o servidor cria a cobrança no Mercado Pago (QR único dessa venda)
   // e a tela fica esperando o aviso de "pago".
   async function generateInterQr() {
-    if (interLoading || total <= 0) return;
+    if (interLoading || pixAmount <= 0) return;
     setInterLoading(true);
     setError(null);
     try {
@@ -1200,7 +1205,7 @@ export default function Pdv() {
       const res = await fetch("/api/pix/cobranca", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` },
-        body: JSON.stringify({ store_id: store.id, amount: total }),
+        body: JSON.stringify({ store_id: store.id, amount: pixAmount }),
       });
       const json = (await res.json()) as { error?: string; txid?: string; brcode?: string; amount?: number };
       if (!res.ok || !json.txid || !json.brcode) {
@@ -1210,7 +1215,7 @@ export default function Pdv() {
       const dataUrl = await QRCode.toDataURL(json.brcode, { width: 260, margin: 1 });
       setPixQrImage(dataUrl);
       setPixQrLabel("Pix 1");
-      setInterCharge({ txid: json.txid, status: "pendente", paidAmount: null, amount: json.amount ?? total });
+      setInterCharge({ txid: json.txid, status: "pendente", paidAmount: null, amount: json.amount ?? pixAmount });
     } catch {
       setError("Não deu pra falar com o servidor agora. Dá pra usar o QR manual.");
     } finally {
@@ -1227,7 +1232,7 @@ export default function Pdv() {
         pixKey,
         merchantName: store.pix_receiver_name || store.name,
         merchantCity: store.pix_city || "BRASIL",
-        amount: total,
+        amount: pixAmount,
       });
       const dataUrl = await QRCode.toDataURL(brCode, { width: 260, margin: 1 });
       setPixQrImage(dataUrl);
@@ -2672,7 +2677,7 @@ export default function Pdv() {
           </div>
         )}
 
-        {paymentMethod === "pix" && !splitMode && (
+        {((paymentMethod === "pix" && !splitMode) || (splitMode && pixAmount > 0)) && (
           <div className="mt-4 space-y-3 rounded-xl border border-white/10 p-3.5">
             {!store.pix_key_1 && !store.pix_key_2 && !mpOn ? (
               <p className="text-sm text-white/40">
@@ -2684,7 +2689,7 @@ export default function Pdv() {
                   {mpOn && (
                     <button
                       onClick={generateInterQr}
-                      disabled={interLoading || pixQrLoading || total <= 0}
+                      disabled={interLoading || pixQrLoading || pixAmount <= 0}
                       className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition disabled:opacity-60 ${
                         pixQrLabel === "Pix 1"
                           ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
@@ -2726,7 +2731,7 @@ export default function Pdv() {
                   <div className="flex flex-col items-center gap-2 rounded-xl bg-white p-3">
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={pixQrImage} alt={`QR Pix — ${pixQrLabel}`} className="h-56 w-56" />
-                    <p className="text-sm font-semibold text-black">{formatCurrency(total)}</p>
+                    <p className="text-sm font-semibold text-black">{formatCurrency(pixAmount)}</p>
                     {!interCharge && (
                       <p className="text-xs text-black/50">
                         Confirme o Pix no seu banco antes de finalizar a venda
