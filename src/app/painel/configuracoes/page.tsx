@@ -126,6 +126,7 @@ export default function Configuracoes() {
   // Pix automático do Mercado Pago (confirma o pagamento sozinho no PDV)
   const [mpEnabled, setMpEnabled] = useState(false);
   const [mpTokenSet, setMpTokenSet] = useState(false);
+  const [mpAutoFinalize, setMpAutoFinalize] = useState(true);
   const [mpToken, setMpToken] = useState("");
   const [mpMsg, setMpMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [mpBusy, setMpBusy] = useState<string | null>(null);
@@ -136,7 +137,7 @@ export default function Configuracoes() {
     getSupabase()
       .from("stores")
       .select(
-        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set, mp_pix_enabled, mp_token_set",
+        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set, mp_pix_enabled, mp_token_set, mp_pix_auto_finalize",
       )
       .eq("id", store.id)
       .single()
@@ -176,6 +177,7 @@ export default function Configuracoes() {
         setPixCity(data.pix_city ?? "");
         setMpEnabled(!!data.mp_pix_enabled);
         setMpTokenSet(!!data.mp_token_set);
+        setMpAutoFinalize(data.mp_pix_auto_finalize !== false);
         setPinSet(!!data.settings_pin_set);
         setPinChecking(false);
       });
@@ -283,7 +285,7 @@ export default function Configuracoes() {
       setMpToken("");
       setMpTokenSet(true);
     }
-    const { error: saveError } = await supabase.from("stores").update({ mp_pix_enabled: mpEnabled }).eq("id", store.id);
+    const { error: saveError } = await supabase.from("stores").update({ mp_pix_enabled: mpEnabled, mp_pix_auto_finalize: mpAutoFinalize }).eq("id", store.id);
     setMpBusy(null);
     setMpMsg(
       saveError
@@ -952,6 +954,10 @@ export default function Configuracoes() {
         <label className="mt-3 flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
           <input type="checkbox" checked={mpEnabled} onChange={(e) => setMpEnabled(e.target.checked)} />
           Ligar o Pix automático no PDV
+        </label>
+        <label className="mt-2 flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input type="checkbox" checked={mpAutoFinalize} onChange={(e) => setMpAutoFinalize(e.target.checked)} />
+          Finalizar a venda sozinho quando o Pix for confirmado
         </label>
         <div className="mt-3">
           <label className="block text-xs text-slate-500 dark:text-slate-400">

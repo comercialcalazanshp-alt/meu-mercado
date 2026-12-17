@@ -29,6 +29,7 @@ export type Store = {
   // Pix automático do Mercado Pago (QR único por venda + confirmação sozinha)
   mp_pix_enabled: boolean;
   mp_token_set: boolean;
+  mp_pix_auto_finalize: boolean;
   // O PIN em si fica num cofre no banco; aqui só se sabe se a loja tem um.
   settings_pin_set: boolean;
 };

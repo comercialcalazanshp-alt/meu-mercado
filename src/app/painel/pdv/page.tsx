@@ -1617,6 +1617,19 @@ export default function Pdv() {
     focusSearch();
   }
 
+  // Pix automático confirmado → finaliza a venda sozinho (se estiver ligado nas
+  // Configurações). A trava garante que cada cobrança só finaliza uma vez; se
+  // der erro, o caixa finaliza na mão.
+  const autoFinalizedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (interCharge?.status !== "pago" || !store.mp_pix_auto_finalize) return;
+    if (autoFinalizedRef.current === interCharge.txid) return;
+    if (!canFinalize || saving) return;
+    autoFinalizedRef.current = interCharge.txid;
+    handleFinalize();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [interCharge?.status, interCharge?.txid, canFinalize, saving]);
+
   useEffect(() => {
     function handleKeyDown(e: globalThis.KeyboardEvent) {
       if (!e.key.startsWith("F") && e.key !== "Insert") return;
@@ -2685,7 +2698,7 @@ export default function Pdv() {
                   </p>
                 )}
                 <div className="flex flex-wrap gap-2">
-                  {store.pix_key_1 && (
+                  {store.pix_key_1 && !(store.mp_pix_enabled && store.mp_token_set) && (
                     <button
                       onClick={() => generatePixQr(store.pix_key_1!, store.pix_key_1_label || "Conta 1")}
                       disabled={pixQrLoading}
@@ -2728,7 +2741,7 @@ export default function Pdv() {
                     )}
                     {interCharge?.status === "pago" && (
                       <p className="rounded-lg bg-[#1FA463] px-3 py-1.5 text-sm font-bold text-white">
-                        ✓ Pix recebido{interCharge.paidAmount != null ? " · " + formatCurrency(interCharge.paidAmount) : ""}
+                        ✓ Pix recebido{interCharge.paidAmount != null ? " · " + formatCurrency(interCharge.paidAmount) : ""}{store.mp_pix_auto_finalize ? " — finalizando…" : ""}
                       </p>
                     )}
                     {(interCharge?.status === "expirado" || interCharge?.status === "cancelado") && (
