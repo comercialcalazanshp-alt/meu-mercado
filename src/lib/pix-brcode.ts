@@ -27,28 +27,6 @@ function crc16(payload: string): string {
   return crc.toString(16).toUpperCase().padStart(4, "0");
 }
 
-// "Pix Copia e Cola" de uma cobrança dinâmica (a que o banco cria): em vez da
-// chave + valor, o código carrega o endereço (location) da cobrança no banco.
-// Só é usado se o banco não devolver o código pronto.
-export function buildPixDynamicBRCode(params: { location: string; merchantName: string; merchantCity: string }): string {
-  const merchantName = normalize(params.merchantName).toUpperCase().slice(0, 25) || "LOJA";
-  const merchantCity = normalize(params.merchantCity).toUpperCase().slice(0, 15) || "BRASIL";
-  const url = params.location.trim().replace(/^https?:\/\//i, "");
-  const merchantAccountInfo = tlv("00", "br.gov.bcb.pix") + tlv("25", url);
-  let payload =
-    tlv("00", "01") +
-    tlv("01", "12") +
-    tlv("26", merchantAccountInfo) +
-    tlv("52", "0000") +
-    tlv("53", "986") +
-    tlv("58", "BR") +
-    tlv("59", merchantName) +
-    tlv("60", merchantCity) +
-    tlv("62", tlv("05", "***"));
-  payload += "6304";
-  return payload + crc16(payload);
-}
-
 export function buildPixBRCode(params: {
   pixKey: string;
   merchantName: string;

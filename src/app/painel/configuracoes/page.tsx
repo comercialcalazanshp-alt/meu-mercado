@@ -123,11 +123,12 @@ export default function Configuracoes() {
   const [pixCity, setPixCity] = useState("");
   const [savingPix, setSavingPix] = useState(false);
   const [pixSaved, setPixSaved] = useState(false);
-  // Pix automático do Inter (confirma o pagamento sozinho no PDV)
-  const [interEnabled, setInterEnabled] = useState(false);
-  const [interKey, setInterKey] = useState("");
-  const [interMsg, setInterMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [interBusy, setInterBusy] = useState<string | null>(null);
+  // Pix automático do Mercado Pago (confirma o pagamento sozinho no PDV)
+  const [mpEnabled, setMpEnabled] = useState(false);
+  const [mpTokenSet, setMpTokenSet] = useState(false);
+  const [mpToken, setMpToken] = useState("");
+  const [mpMsg, setMpMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [mpBusy, setMpBusy] = useState<string | null>(null);
 
   const canDelete = confirmText.trim() === store.slug;
 
@@ -135,7 +136,7 @@ export default function Configuracoes() {
     getSupabase()
       .from("stores")
       .select(
-        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set, inter_pix_enabled, inter_pix_key",
+        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set, mp_pix_enabled, mp_token_set",
       )
       .eq("id", store.id)
       .single()
@@ -173,8 +174,8 @@ export default function Configuracoes() {
         setPixKey2Label(data.pix_key_2_label ?? "");
         setPixReceiverName(data.pix_receiver_name ?? "");
         setPixCity(data.pix_city ?? "");
-        setInterEnabled(!!data.inter_pix_enabled);
-        setInterKey(data.inter_pix_key ?? "");
+        setMpEnabled(!!data.mp_pix_enabled);
+        setMpTokenSet(!!data.mp_token_set);
         setPinSet(!!data.settings_pin_set);
         setPinChecking(false);
       });
@@ -262,43 +263,65 @@ export default function Configuracoes() {
     setPinSet(false);
   }
 
-  async function handleSaveInter(e: FormEvent) {
+  // Guarda o token no cofre do servidor (ninguém consegue ler de volta) e liga/desliga o Pix automático
+  async function handleSaveMp(e: FormEvent) {
     e.preventDefault();
-    setInterMsg(null);
-    if (interEnabled && !interKey.trim()) {
-      setInterMsg({ ok: false, text: "Escolha a chave Pix do Inter antes de ligar." });
+    setMpMsg(null);
+    if (mpEnabled && !mpTokenSet && !mpToken.trim()) {
+      setMpMsg({ ok: false, text: "Cole o Access Token do Mercado Pago antes de ligar." });
       return;
     }
-    setInterBusy("salvar");
-    const { error: saveError } = await getSupabase()
-      .from("stores")
-      .update({ inter_pix_enabled: interEnabled, inter_pix_key: interKey.trim() || null })
-      .eq("id", store.id);
-    setInterBusy(null);
-    setInterMsg(
+    setMpBusy("salvar");
+    const supabase = getSupabase();
+    if (mpToken.trim()) {
+      const { error: tokenError } = await supabase.rpc("set_mp_access_token", { p_store_id: store.id, p_token: mpToken });
+      if (tokenError) {
+        setMpBusy(null);
+        setMpMsg({ ok: false, text: tokenError.message });
+        return;
+      }
+      setMpToken("");
+      setMpTokenSet(true);
+    }
+    const { error: saveError } = await supabase.from("stores").update({ mp_pix_enabled: mpEnabled }).eq("id", store.id);
+    setMpBusy(null);
+    setMpMsg(
       saveError
         ? { ok: false, text: "Não deu pra salvar: " + saveError.message }
-        : { ok: true, text: interEnabled ? "Salvo. O botão do Inter já aparece no PDV (recarregue a tela do PDV)." : "Salvo. Pix automático desligado." },
+        : { ok: true, text: mpEnabled ? "Salvo. O botão do Mercado Pago já aparece no PDV (recarregue a tela do PDV)." : "Salvo. Pix automático desligado." },
     );
   }
 
-  // "testar" confere a conexão com o Inter; "webhook" cadastra o aviso de Pix recebido
-  async function callInter(action: "testar" | "webhook") {
-    setInterMsg(null);
-    setInterBusy(action);
+  async function handleRemoveMpToken() {
+    if (!window.confirm("Apagar o token do Mercado Pago? O Pix automático será desligado.")) return;
+    setMpBusy("apagar");
+    const { error: rpcError } = await getSupabase().rpc("set_mp_access_token", { p_store_id: store.id, p_token: null });
+    setMpBusy(null);
+    if (rpcError) {
+      setMpMsg({ ok: false, text: rpcError.message });
+      return;
+    }
+    setMpTokenSet(false);
+    setMpEnabled(false);
+    setMpMsg({ ok: true, text: "Token apagado." });
+  }
+
+  async function testMpConnection() {
+    setMpMsg(null);
+    setMpBusy("testar");
     try {
       const { data: sessionData } = await getSupabase().auth.getSession();
-      const res = await fetch("/api/inter/configurar", {
+      const res = await fetch("/api/pix/configurar", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` },
-        body: JSON.stringify({ store_id: store.id, action }),
+        body: JSON.stringify({ store_id: store.id }),
       });
       const json = (await res.json()) as { ok?: boolean; message?: string; error?: string };
-      setInterMsg({ ok: !!json.ok, text: json.message || json.error || "Sem resposta." });
+      setMpMsg({ ok: !!json.ok, text: json.message || json.error || "Sem resposta." });
     } catch {
-      setInterMsg({ ok: false, text: "Não deu pra falar com o servidor agora." });
+      setMpMsg({ ok: false, text: "Não deu pra falar com o servidor agora." });
     } finally {
-      setInterBusy(null);
+      setMpBusy(null);
     }
   }
 
@@ -914,77 +937,66 @@ export default function Configuracoes() {
       </form>
 
       <form
-        onSubmit={handleSaveInter}
+        onSubmit={handleSaveMp}
         className="mt-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
       >
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
-          ⚡ Pix automático (Inter)
+          ⚡ Pix automático (Mercado Pago)
         </h2>
         <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
-          Cada venda em Pix gera um QR próprio pelo Inter e o PDV mostra &quot;Pix recebido&quot; sozinho, sem o
-          caixa precisar olhar o app do banco. Os acessos do Inter (Client ID, Client Secret e certificado)
-          ficam guardados só na Vercel, nunca aqui. Desligado, o QR manual continua funcionando igual.
+          Cada venda em Pix gera um QR próprio pelo Mercado Pago e o PDV mostra &quot;Pix recebido&quot; sozinho, sem o
+          caixa precisar olhar o app do banco. O dinheiro cai na sua conta do Mercado Pago, e o Mercado Pago
+          cobra uma taxa por Pix recebido (confira a tabela no app deles). O QR manual continua disponível pra
+          cliente de confiança e não tem taxa.
         </p>
         <label className="mt-3 flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
-          <input type="checkbox" checked={interEnabled} onChange={(e) => setInterEnabled(e.target.checked)} />
+          <input type="checkbox" checked={mpEnabled} onChange={(e) => setMpEnabled(e.target.checked)} />
           Ligar o Pix automático no PDV
         </label>
         <div className="mt-3">
-          <label className="block text-xs text-slate-500 dark:text-slate-400">Chave Pix da conta do Inter</label>
+          <label className="block text-xs text-slate-500 dark:text-slate-400">
+            Access Token de produção do Mercado Pago {mpTokenSet && <span className="text-green-600">· já salvo</span>}
+          </label>
           <input
-            value={interKey}
-            onChange={(e) => setInterKey(e.target.value)}
-            placeholder="A chave cadastrada no Inter (e-mail, CNPJ ou chave aleatória)"
+            type="password"
+            value={mpToken}
+            onChange={(e) => setMpToken(e.target.value)}
+            placeholder={mpTokenSet ? "Deixe em branco pra manter o token salvo" : "Cole aqui o token (começa com APP_USR-)"}
+            autoComplete="off"
             className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
           />
-          {(pixKey1 || pixKey2) && (
-            <div className="mt-1 flex flex-wrap gap-2">
-              {pixKey1 && (
-                <button type="button" onClick={() => setInterKey(pixKey1)} className="text-xs text-blue-700 underline dark:text-blue-400">
-                  usar {pixKey1Label || "Conta 1"}
-                </button>
-              )}
-              {pixKey2 && (
-                <button type="button" onClick={() => setInterKey(pixKey2)} className="text-xs text-blue-700 underline dark:text-blue-400">
-                  usar {pixKey2Label || "Conta 2"}
-                </button>
-              )}
-            </div>
-          )}
+          <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+            O token fica guardado num cofre do servidor e não dá pra ver de novo depois de salvo.
+          </p>
         </div>
         <div className="mt-3 flex flex-wrap items-center gap-2">
           <button
             type="submit"
-            disabled={interBusy !== null}
+            disabled={mpBusy !== null}
             className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-amber-300 disabled:opacity-60 dark:bg-blue-800"
           >
-            {interBusy === "salvar" ? "Salvando…" : "Salvar"}
+            {mpBusy === "salvar" ? "Salvando…" : "Salvar"}
           </button>
           <button
             type="button"
-            onClick={() => callInter("testar")}
-            disabled={interBusy !== null}
+            onClick={testMpConnection}
+            disabled={mpBusy !== null || !mpTokenSet}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300"
           >
-            {interBusy === "testar" ? "Testando…" : "Testar conexão"}
+            {mpBusy === "testar" ? "Testando…" : "Testar conexão"}
           </button>
-          <button
-            type="button"
-            onClick={() => callInter("webhook")}
-            disabled={interBusy !== null}
-            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300"
-          >
-            {interBusy === "webhook" ? "Ativando…" : "Ativar aviso automático"}
-          </button>
+          {mpTokenSet && (
+            <button
+              type="button"
+              onClick={handleRemoveMpToken}
+              disabled={mpBusy !== null}
+              className="rounded-lg border border-red-300 px-4 py-2 text-sm font-medium text-red-700 disabled:opacity-60 dark:border-red-900 dark:text-red-400"
+            >
+              Apagar token
+            </button>
+          )}
         </div>
-        {interMsg && (
-          <p className={`mt-2 text-sm ${interMsg.ok ? "text-green-600" : "text-red-600"}`}>{interMsg.text}</p>
-        )}
-        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
-          &quot;Salvar&quot; guarda a chave e o liga/desliga. &quot;Testar conexão&quot; confere se o Inter aceita seus acessos.
-          &quot;Ativar aviso automático&quot; cadastra no Inter o endereço que recebe o aviso de Pix recebido (faça uma vez,
-          com o site publicado).
-        </p>
+        {mpMsg && <p className={`mt-2 text-sm ${mpMsg.ok ? "text-green-600" : "text-red-600"}`}>{mpMsg.text}</p>}
       </form>
 
       <form

@@ -1,6 +1,6 @@
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { InterApiError, InterConfigError } from "@/lib/inter";
-import { authorizeStore, syncCharge } from "@/lib/inter-charges";
+import { MpApiError } from "@/lib/mercadopago";
+import { authorizeStore, syncCharge } from "@/lib/pix-charges";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,8 +28,7 @@ export async function POST(request: Request) {
     if (!charge) return Response.json({ error: "Cobrança não encontrada" }, { status: 404 });
     return Response.json({ status: charge.status, paidAmount: charge.paid_amount, paidAt: charge.paid_at });
   } catch (e) {
-    if (e instanceof InterConfigError) return Response.json({ error: e.message }, { status: 503 });
-    if (e instanceof InterApiError) return Response.json({ error: e.message }, { status: 502 });
-    return Response.json({ error: "Não deu pra consultar o Inter agora." }, { status: 502 });
+    if (e instanceof MpApiError) return Response.json({ error: e.message }, { status: 502 });
+    return Response.json({ error: "Não deu pra consultar o Mercado Pago agora." }, { status: 502 });
   }
 }

@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { getCob } from "@/lib/inter";
+import { getPayment } from "@/lib/mercadopago";
 
 export type PixCharge = {
   id: string;
@@ -10,6 +10,7 @@ export type PixCharge = {
   amount: number;
   status: "pendente" | "pago" | "cancelado" | "expirado";
   pix_copia_cola: string | null;
+  provider_id: string | null;
   end_to_end_id: string | null;
   paid_amount: number | null;
   paid_at: string | null;
@@ -42,28 +43,36 @@ export async function authorizeStore(
   return { userId: userData.user.id };
 }
 
-// Pergunta ao Inter (que é a fonte da verdade) e atualiza o banco. Usada
-// tanto pelo aviso automático (webhook) quanto pela conferência do PDV.
+// Token do Mercado Pago da loja (só o servidor consegue ler).
+export async function getStoreMpToken(storeId: string): Promise<string | null> {
+  const { data } = await getSupabaseAdmin().from("store_secrets").select("mp_access_token").eq("store_id", storeId).maybeSingle();
+  return data?.mp_access_token ?? null;
+}
+
+// Pergunta ao Mercado Pago (que é a fonte da verdade) e atualiza o banco.
+// Usada tanto pelo aviso automático (webhook) quanto pela conferência do PDV:
+// o que o aviso "diz" nunca é aceito — sempre se confere o pagamento de novo.
 export async function syncCharge(txid: string): Promise<PixCharge | null> {
   const admin = getSupabaseAdmin();
   const { data: charge } = await admin.from("pix_charges").select("*").eq("txid", txid).maybeSingle();
   if (!charge) return null;
-  if (charge.status !== "pendente") return charge as PixCharge;
+  if (charge.status !== "pendente" || !charge.provider_id) return charge as PixCharge;
 
-  const cob = await getCob(txid);
+  const token = await getStoreMpToken(charge.store_id);
+  if (!token) return charge as PixCharge;
 
-  if (cob.status === "CONCLUIDA") {
-    const pagos = cob.pix ?? [];
-    const received = pagos.length > 0 ? pagos.reduce((sum, p) => sum + Number(p.valor), 0) : Number(cob.valor?.original ?? charge.amount);
+  const payment = await getPayment(token, charge.provider_id);
+  // tem que ser o pagamento DESSA cobrança
+  if (payment.external_reference !== charge.txid || String(payment.id) !== String(charge.provider_id)) {
+    return charge as PixCharge;
+  }
+
+  if (payment.status === "approved") {
+    const received = Number(payment.transaction_amount ?? 0);
     if (received + 0.001 >= Number(charge.amount)) {
       const { data } = await admin
         .from("pix_charges")
-        .update({
-          status: "pago",
-          end_to_end_id: pagos[0]?.endToEndId ?? null,
-          paid_amount: Math.round(received * 100) / 100,
-          paid_at: pagos[0]?.horario ?? new Date().toISOString(),
-        })
+        .update({ status: "pago", paid_amount: Math.round(received * 100) / 100, paid_at: new Date().toISOString() })
         .eq("id", charge.id)
         .eq("status", "pendente")
         .select("*")
@@ -72,15 +81,15 @@ export async function syncCharge(txid: string): Promise<PixCharge | null> {
       const { data: again } = await admin.from("pix_charges").select("*").eq("id", charge.id).single();
       return again as PixCharge;
     }
-    return charge as PixCharge; // pago a menos: segue pendente, o caixa decide
+    return charge as PixCharge; // valor menor que o da venda: segue pendente, o caixa decide
   }
 
-  const removida = cob.status.startsWith("REMOVIDA");
+  const cancelled = payment.status === "cancelled" || payment.status === "rejected" || payment.status === "refunded" || payment.status === "charged_back";
   const venceu = new Date(charge.expires_at).getTime() + 30_000 < Date.now();
-  if (removida || venceu) {
+  if (cancelled || venceu) {
     const { data } = await admin
       .from("pix_charges")
-      .update({ status: removida ? "cancelado" : "expirado" })
+      .update({ status: cancelled ? "cancelado" : "expirado" })
       .eq("id", charge.id)
       .eq("status", "pendente")
       .select("*")

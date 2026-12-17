@@ -399,7 +399,7 @@ export default function Pdv() {
   const [pixQrImage, setPixQrImage] = useState<string | null>(null);
   const [pixQrLabel, setPixQrLabel] = useState<string | null>(null);
   const [pixQrLoading, setPixQrLoading] = useState(false);
-  // Pix automático (Inter): cobrança única da venda, confirmada sozinha
+  // Pix automático (Mercado Pago): cobrança única da venda, confirmada sozinha
   const [interCharge, setInterCharge] = useState<{
     txid: string;
     status: "pendente" | "pago" | "cancelado" | "expirado";
@@ -1140,7 +1140,7 @@ export default function Pdv() {
   }, [total]);
 
   // Enquanto espera o cliente pagar no Pix automático, pergunta ao servidor
-  // (que pergunta ao Inter) a cada 3 segundos se o dinheiro já chegou.
+  // (que pergunta ao Mercado Pago) a cada 3 segundos se o dinheiro já chegou.
   useEffect(() => {
     if (!interTxid || !interPending) return;
     let inFlight = false;
@@ -1149,7 +1149,7 @@ export default function Pdv() {
       inFlight = true;
       try {
         const { data: sessionData } = await getSupabase().auth.getSession();
-        const res = await fetch("/api/inter/conferir", {
+        const res = await fetch("/api/pix/conferir", {
           method: "POST",
           headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` },
           body: JSON.stringify({ store_id: store.id, txid: interTxid }),
@@ -1188,7 +1188,7 @@ export default function Pdv() {
     focusSearch();
   }
 
-  // Pix automático: o servidor cria a cobrança no Inter (QR único dessa venda)
+  // Pix automático: o servidor cria a cobrança no Mercado Pago (QR único dessa venda)
   // e a tela fica esperando o aviso de "pago".
   async function generateInterQr() {
     if (interLoading || total <= 0) return;
@@ -1196,7 +1196,7 @@ export default function Pdv() {
     setError(null);
     try {
       const { data: sessionData } = await getSupabase().auth.getSession();
-      const res = await fetch("/api/inter/cobranca", {
+      const res = await fetch("/api/pix/cobranca", {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` },
         body: JSON.stringify({ store_id: store.id, amount: total }),
@@ -1208,7 +1208,7 @@ export default function Pdv() {
       }
       const dataUrl = await QRCode.toDataURL(json.brcode, { width: 260, margin: 1 });
       setPixQrImage(dataUrl);
-      setPixQrLabel("Inter (automático)");
+      setPixQrLabel("Mercado Pago (automático)");
       setInterCharge({ txid: json.txid, status: "pendente", paidAmount: null, amount: json.amount ?? total });
     } catch {
       setError("Não deu pra falar com o servidor agora. Dá pra usar o QR manual.");
@@ -2660,26 +2660,26 @@ export default function Pdv() {
 
         {paymentMethod === "pix" && !splitMode && (
           <div className="mt-4 space-y-3 rounded-xl border border-white/10 p-3.5">
-            {!store.pix_key_1 && !store.pix_key_2 && !(store.inter_pix_enabled && store.inter_pix_key) ? (
+            {!store.pix_key_1 && !store.pix_key_2 && !(store.mp_pix_enabled && store.mp_token_set) ? (
               <p className="text-sm text-white/40">
                 Nenhuma chave Pix cadastrada ainda — configure em Configurações.
               </p>
             ) : (
               <>
-                {store.inter_pix_enabled && store.inter_pix_key && (
+                {store.mp_pix_enabled && store.mp_token_set && (
                   <button
                     onClick={generateInterQr}
                     disabled={interLoading || pixQrLoading || total <= 0}
                     className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:opacity-60 ${
-                      pixQrLabel === "Inter (automático)"
+                      pixQrLabel === "Mercado Pago (automático)"
                         ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
                         : "border-[#34E88C]/40 bg-[#34E88C]/[0.06] text-[#34E88C] hover:bg-[#34E88C]/10"
                     }`}
                   >
-                    {interLoading ? "Gerando…" : "Inter · confirma sozinho"}
+                    {interLoading ? "Gerando…" : "Mercado Pago · confirma sozinho"}
                   </button>
                 )}
-                {store.inter_pix_enabled && store.inter_pix_key && (store.pix_key_1 || store.pix_key_2) && (
+                {store.mp_pix_enabled && store.mp_token_set && (store.pix_key_1 || store.pix_key_2) && (
                   <p className="text-xs text-white/40">
                     QR manual (sem taxa, você confere no banco) — bom pra cliente de confiança:
                   </p>
