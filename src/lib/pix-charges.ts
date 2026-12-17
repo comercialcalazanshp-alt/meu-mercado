@@ -33,14 +33,20 @@ export async function authorizeStore(
     global: { headers: { Authorization: authHeader } },
     auth: { persistSession: false },
   });
-  const { data: userData, error: userError } = await scoped.auth.getUser();
-  if (userError || !userData.user) return Response.json({ error: "Sessão inválida" }, { status: 401 });
-
+  // Uma consulta só: o banco confere a assinatura do login e diz se a loja é sua.
+  // O id do usuário vem do próprio token (só serve pra registrar quem criou).
   const { data: ids, error: idsError } = await scoped.rpc(options.ownerOnly ? "my_store_ids" : "my_pdv_store_ids");
   if (idsError || !Array.isArray(ids) || !ids.includes(storeId)) {
     return Response.json({ error: "Essa loja não é sua" }, { status: 403 });
   }
-  return { userId: userData.user.id };
+  let userId = "";
+  try {
+    const payload = authHeader.replace(/^Bearer\s+/i, "").split(".")[1];
+    userId = String(JSON.parse(Buffer.from(payload, "base64url").toString("utf8")).sub ?? "");
+  } catch {
+    // sem id: segue, o login já foi validado pelo banco
+  }
+  return { userId };
 }
 
 // Token do Mercado Pago da loja (só o servidor consegue ler).

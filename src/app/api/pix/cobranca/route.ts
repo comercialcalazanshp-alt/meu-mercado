@@ -21,11 +21,13 @@ export async function POST(request: Request) {
   }
 
   const admin = getSupabaseAdmin();
-  const { data: store } = await admin.from("stores").select("id, mp_pix_enabled").eq("id", body.store_id!).maybeSingle();
+  const [{ data: store }, token] = await Promise.all([
+    admin.from("stores").select("id, mp_pix_enabled").eq("id", body.store_id!).maybeSingle(),
+    getStoreMpToken(body.store_id!),
+  ]);
   if (!store?.mp_pix_enabled) {
     return Response.json({ error: "O Pix automático do Mercado Pago não está ligado nas Configurações." }, { status: 409 });
   }
-  const token = await getStoreMpToken(store.id);
   if (!token) {
     return Response.json({ error: "Falta colar o token do Mercado Pago nas Configurações." }, { status: 409 });
   }
@@ -48,7 +50,7 @@ export async function POST(request: Request) {
       provider_id: String(order.id),
       pix_copia_cola: brcode,
       expires_at: expiresAt.toISOString(),
-      created_by: auth.userId,
+      created_by: auth.userId || null,
     });
     if (insertError) {
       return Response.json({ error: "Não deu pra registrar a cobrança: " + insertError.message }, { status: 500 });
