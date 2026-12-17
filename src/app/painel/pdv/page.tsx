@@ -399,6 +399,16 @@ export default function Pdv() {
   const [pixQrImage, setPixQrImage] = useState<string | null>(null);
   const [pixQrLabel, setPixQrLabel] = useState<string | null>(null);
   const [pixQrLoading, setPixQrLoading] = useState(false);
+  // Pix automático (Inter): cobrança única da venda, confirmada sozinha
+  const [interCharge, setInterCharge] = useState<{
+    txid: string;
+    status: "pendente" | "pago" | "cancelado" | "expirado";
+    paidAmount: number | null;
+    amount: number;
+  } | null>(null);
+  const [interLoading, setInterLoading] = useState(false);
+  const interTxid = interCharge?.txid ?? null;
+  const interPending = interCharge?.status === "pendente";
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1125,8 +1135,38 @@ export default function Pdv() {
   useEffect(() => {
     setPixQrImage(null);
     setPixQrLabel(null);
+    setInterCharge(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [total]);
+
+  // Enquanto espera o cliente pagar no Pix automático, pergunta ao servidor
+  // (que pergunta ao Inter) a cada 3 segundos se o dinheiro já chegou.
+  useEffect(() => {
+    if (!interTxid || !interPending) return;
+    let inFlight = false;
+    const timer = setInterval(async () => {
+      if (inFlight) return;
+      inFlight = true;
+      try {
+        const { data: sessionData } = await getSupabase().auth.getSession();
+        const res = await fetch("/api/inter/conferir", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` },
+          body: JSON.stringify({ store_id: store.id, txid: interTxid }),
+        });
+        if (!res.ok) return; // falha passageira: tenta de novo no próximo ciclo
+        const json = (await res.json()) as { status: "pendente" | "pago" | "cancelado" | "expirado"; paidAmount: number | null };
+        setInterCharge((prev) =>
+          prev && prev.txid === interTxid ? { ...prev, status: json.status, paidAmount: json.paidAmount } : prev,
+        );
+      } catch {
+        // sem internet por um instante — segue tentando
+      } finally {
+        inFlight = false;
+      }
+    }, 3000);
+    return () => clearInterval(timer);
+  }, [interTxid, interPending, store.id]);
 
   function cancelSale() {
     if (cart.length === 0) return;
@@ -1144,10 +1184,41 @@ export default function Pdv() {
     setError(null);
     setPixQrImage(null);
     setPixQrLabel(null);
+    setInterCharge(null);
     focusSearch();
   }
 
+  // Pix automático: o servidor cria a cobrança no Inter (QR único dessa venda)
+  // e a tela fica esperando o aviso de "pago".
+  async function generateInterQr() {
+    if (interLoading || total <= 0) return;
+    setInterLoading(true);
+    setError(null);
+    try {
+      const { data: sessionData } = await getSupabase().auth.getSession();
+      const res = await fetch("/api/inter/cobranca", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` },
+        body: JSON.stringify({ store_id: store.id, amount: total }),
+      });
+      const json = (await res.json()) as { error?: string; txid?: string; brcode?: string; amount?: number };
+      if (!res.ok || !json.txid || !json.brcode) {
+        setError((json.error || "Não deu pra gerar o Pix automático.") + " Dá pra usar o QR manual.");
+        return;
+      }
+      const dataUrl = await QRCode.toDataURL(json.brcode, { width: 260, margin: 1 });
+      setPixQrImage(dataUrl);
+      setPixQrLabel("Inter (automático)");
+      setInterCharge({ txid: json.txid, status: "pendente", paidAmount: null, amount: json.amount ?? total });
+    } catch {
+      setError("Não deu pra falar com o servidor agora. Dá pra usar o QR manual.");
+    } finally {
+      setInterLoading(false);
+    }
+  }
+
   async function generatePixQr(pixKey: string, label: string) {
+    setInterCharge(null); // QR manual: sem confirmação automática
     setPixQrLoading(true);
     setPixQrLabel(label);
     try {
@@ -1293,6 +1364,7 @@ export default function Pdv() {
     if (method !== "pix") {
       setPixQrImage(null);
       setPixQrLabel(null);
+      setInterCharge(null);
     }
   }
 
@@ -2588,12 +2660,30 @@ export default function Pdv() {
 
         {paymentMethod === "pix" && !splitMode && (
           <div className="mt-4 space-y-3 rounded-xl border border-white/10 p-3.5">
-            {!store.pix_key_1 && !store.pix_key_2 ? (
+            {!store.pix_key_1 && !store.pix_key_2 && !(store.inter_pix_enabled && store.inter_pix_key) ? (
               <p className="text-sm text-white/40">
                 Nenhuma chave Pix cadastrada ainda — configure em Configurações.
               </p>
             ) : (
               <>
+                {store.inter_pix_enabled && store.inter_pix_key && (
+                  <button
+                    onClick={generateInterQr}
+                    disabled={interLoading || pixQrLoading || total <= 0}
+                    className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:opacity-60 ${
+                      pixQrLabel === "Inter (automático)"
+                        ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
+                        : "border-[#34E88C]/40 bg-[#34E88C]/[0.06] text-[#34E88C] hover:bg-[#34E88C]/10"
+                    }`}
+                  >
+                    {interLoading ? "Gerando…" : "Inter · confirma sozinho"}
+                  </button>
+                )}
+                {store.inter_pix_enabled && store.inter_pix_key && (store.pix_key_1 || store.pix_key_2) && (
+                  <p className="text-xs text-white/40">
+                    QR manual (sem taxa, você confere no banco) — bom pra cliente de confiança:
+                  </p>
+                )}
                 <div className="flex flex-wrap gap-2">
                   {store.pix_key_1 && (
                     <button
@@ -2628,9 +2718,24 @@ export default function Pdv() {
                     {/* eslint-disable-next-line @next/next/no-img-element */}
                     <img src={pixQrImage} alt={`QR Pix — ${pixQrLabel}`} className="h-56 w-56" />
                     <p className="text-sm font-semibold text-black">{formatCurrency(total)}</p>
-                    <p className="text-xs text-black/50">
-                      Confirme o Pix no seu banco antes de finalizar a venda
-                    </p>
+                    {!interCharge && (
+                      <p className="text-xs text-black/50">
+                        Confirme o Pix no seu banco antes de finalizar a venda
+                      </p>
+                    )}
+                    {interCharge?.status === "pendente" && (
+                      <p className="text-xs font-medium text-black/60">Aguardando o pagamento…</p>
+                    )}
+                    {interCharge?.status === "pago" && (
+                      <p className="rounded-lg bg-[#1FA463] px-3 py-1.5 text-sm font-bold text-white">
+                        ✓ Pix recebido{interCharge.paidAmount != null ? " · " + formatCurrency(interCharge.paidAmount) : ""}
+                      </p>
+                    )}
+                    {(interCharge?.status === "expirado" || interCharge?.status === "cancelado") && (
+                      <p className="text-xs font-semibold text-[#C0392B]">
+                        Esse QR venceu. Gere um novo pelo botão acima.
+                      </p>
+                    )}
                   </div>
                 )}
               </>

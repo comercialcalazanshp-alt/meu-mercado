@@ -26,6 +26,9 @@ export type Store = {
   brand_color: string;
   accent_color: string;
   logo_url: string | null;
+  // Pix automático do Inter (QR único por venda + confirmação sozinha)
+  inter_pix_enabled: boolean;
+  inter_pix_key: string | null;
   // O PIN em si fica num cofre no banco; aqui só se sabe se a loja tem um.
   settings_pin_set: boolean;
 };

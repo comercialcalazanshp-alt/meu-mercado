@@ -123,6 +123,11 @@ export default function Configuracoes() {
   const [pixCity, setPixCity] = useState("");
   const [savingPix, setSavingPix] = useState(false);
   const [pixSaved, setPixSaved] = useState(false);
+  // Pix automático do Inter (confirma o pagamento sozinho no PDV)
+  const [interEnabled, setInterEnabled] = useState(false);
+  const [interKey, setInterKey] = useState("");
+  const [interMsg, setInterMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [interBusy, setInterBusy] = useState<string | null>(null);
 
   const canDelete = confirmText.trim() === store.slug;
 
@@ -130,7 +135,7 @@ export default function Configuracoes() {
     getSupabase()
       .from("stores")
       .select(
-        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set",
+        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set, inter_pix_enabled, inter_pix_key",
       )
       .eq("id", store.id)
       .single()
@@ -168,6 +173,8 @@ export default function Configuracoes() {
         setPixKey2Label(data.pix_key_2_label ?? "");
         setPixReceiverName(data.pix_receiver_name ?? "");
         setPixCity(data.pix_city ?? "");
+        setInterEnabled(!!data.inter_pix_enabled);
+        setInterKey(data.inter_pix_key ?? "");
         setPinSet(!!data.settings_pin_set);
         setPinChecking(false);
       });
@@ -253,6 +260,46 @@ export default function Configuracoes() {
       return;
     }
     setPinSet(false);
+  }
+
+  async function handleSaveInter(e: FormEvent) {
+    e.preventDefault();
+    setInterMsg(null);
+    if (interEnabled && !interKey.trim()) {
+      setInterMsg({ ok: false, text: "Escolha a chave Pix do Inter antes de ligar." });
+      return;
+    }
+    setInterBusy("salvar");
+    const { error: saveError } = await getSupabase()
+      .from("stores")
+      .update({ inter_pix_enabled: interEnabled, inter_pix_key: interKey.trim() || null })
+      .eq("id", store.id);
+    setInterBusy(null);
+    setInterMsg(
+      saveError
+        ? { ok: false, text: "Não deu pra salvar: " + saveError.message }
+        : { ok: true, text: interEnabled ? "Salvo. O botão do Inter já aparece no PDV (recarregue a tela do PDV)." : "Salvo. Pix automático desligado." },
+    );
+  }
+
+  // "testar" confere a conexão com o Inter; "webhook" cadastra o aviso de Pix recebido
+  async function callInter(action: "testar" | "webhook") {
+    setInterMsg(null);
+    setInterBusy(action);
+    try {
+      const { data: sessionData } = await getSupabase().auth.getSession();
+      const res = await fetch("/api/inter/configurar", {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${sessionData.session?.access_token ?? ""}` },
+        body: JSON.stringify({ store_id: store.id, action }),
+      });
+      const json = (await res.json()) as { ok?: boolean; message?: string; error?: string };
+      setInterMsg({ ok: !!json.ok, text: json.message || json.error || "Sem resposta." });
+    } catch {
+      setInterMsg({ ok: false, text: "Não deu pra falar com o servidor agora." });
+    } finally {
+      setInterBusy(null);
+    }
   }
 
   async function handleSavePix(e: FormEvent) {
@@ -864,6 +911,80 @@ export default function Configuracoes() {
           </button>
           {pixSaved && <span className="text-sm text-green-600">Salvo!</span>}
         </div>
+      </form>
+
+      <form
+        onSubmit={handleSaveInter}
+        className="mt-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          ⚡ Pix automático (Inter)
+        </h2>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          Cada venda em Pix gera um QR próprio pelo Inter e o PDV mostra &quot;Pix recebido&quot; sozinho, sem o
+          caixa precisar olhar o app do banco. Os acessos do Inter (Client ID, Client Secret e certificado)
+          ficam guardados só na Vercel, nunca aqui. Desligado, o QR manual continua funcionando igual.
+        </p>
+        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input type="checkbox" checked={interEnabled} onChange={(e) => setInterEnabled(e.target.checked)} />
+          Ligar o Pix automático no PDV
+        </label>
+        <div className="mt-3">
+          <label className="block text-xs text-slate-500 dark:text-slate-400">Chave Pix da conta do Inter</label>
+          <input
+            value={interKey}
+            onChange={(e) => setInterKey(e.target.value)}
+            placeholder="A chave cadastrada no Inter (e-mail, CNPJ ou chave aleatória)"
+            className="mt-1 w-full rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+          />
+          {(pixKey1 || pixKey2) && (
+            <div className="mt-1 flex flex-wrap gap-2">
+              {pixKey1 && (
+                <button type="button" onClick={() => setInterKey(pixKey1)} className="text-xs text-blue-700 underline dark:text-blue-400">
+                  usar {pixKey1Label || "Conta 1"}
+                </button>
+              )}
+              {pixKey2 && (
+                <button type="button" onClick={() => setInterKey(pixKey2)} className="text-xs text-blue-700 underline dark:text-blue-400">
+                  usar {pixKey2Label || "Conta 2"}
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="submit"
+            disabled={interBusy !== null}
+            className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-amber-300 disabled:opacity-60 dark:bg-blue-800"
+          >
+            {interBusy === "salvar" ? "Salvando…" : "Salvar"}
+          </button>
+          <button
+            type="button"
+            onClick={() => callInter("testar")}
+            disabled={interBusy !== null}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300"
+          >
+            {interBusy === "testar" ? "Testando…" : "Testar conexão"}
+          </button>
+          <button
+            type="button"
+            onClick={() => callInter("webhook")}
+            disabled={interBusy !== null}
+            className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300"
+          >
+            {interBusy === "webhook" ? "Ativando…" : "Ativar aviso automático"}
+          </button>
+        </div>
+        {interMsg && (
+          <p className={`mt-2 text-sm ${interMsg.ok ? "text-green-600" : "text-red-600"}`}>{interMsg.text}</p>
+        )}
+        <p className="mt-2 text-xs text-slate-500 dark:text-slate-400">
+          &quot;Salvar&quot; guarda a chave e o liga/desliga. &quot;Testar conexão&quot; confere se o Inter aceita seus acessos.
+          &quot;Ativar aviso automático&quot; cadastra no Inter o endereço que recebe o aviso de Pix recebido (faça uma vez,
+          com o site publicado).
+        </p>
       </form>
 
       <form
