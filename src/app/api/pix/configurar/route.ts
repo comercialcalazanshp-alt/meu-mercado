@@ -16,6 +16,9 @@ export async function POST(request: Request) {
 
   try {
     const account = await getAccount(token);
+    if (account.limited) {
+      return Response.json({ ok: true, message: "O token foi aceito, mas o Mercado Pago não deixou ler o nome da conta. Faça um Pix de teste no PDV pra confirmar." });
+    }
     const who = account.nickname || account.email || (account.id ? `conta ${account.id}` : "sua conta");
     const prod = token.startsWith("TEST-") ? " Atenção: esse é um token de TESTE — troque pelo de produção pra receber de verdade." : "";
     return Response.json({ ok: !token.startsWith("TEST-"), message: `Conectado ao Mercado Pago: ${who}.${prod}` });

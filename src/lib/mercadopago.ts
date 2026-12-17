@@ -106,8 +106,18 @@ export async function cancelOrder(token: string, orderId: string) {
   await call(token, "POST", `/v1/orders/${encodeURIComponent(orderId)}/cancel`);
 }
 
-// confirma que o token funciona e mostra de quem é a conta
-export async function getAccount(token: string) {
-  const json = (await call(token, "GET", "/users/me")) as { id?: number; nickname?: string; email?: string; site_id?: string };
-  return json;
+// Confirma que o token funciona. Tenta ler os dados da conta; se o Mercado Pago
+// recusar só essa leitura (403), confere o token numa consulta simples que
+// qualquer token válido consegue fazer. Assim dá pra separar "token ruim" de
+// "conta/permissão com problema".
+export async function getAccount(token: string): Promise<{ id?: number; nickname?: string; email?: string; limited?: boolean }> {
+  try {
+    return (await call(token, "GET", "/users/me")) as { id?: number; nickname?: string; email?: string };
+  } catch (e) {
+    if (e instanceof MpApiError && e.status === 403) {
+      await call(token, "GET", "/v1/payment_methods");
+      return { limited: true };
+    }
+    throw e;
+  }
 }
