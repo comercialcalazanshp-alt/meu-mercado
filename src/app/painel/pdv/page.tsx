@@ -409,6 +409,7 @@ export default function Pdv() {
   const [interLoading, setInterLoading] = useState(false);
   const interTxid = interCharge?.txid ?? null;
   const interPending = interCharge?.status === "pendente";
+  const mpOn = !!(store.mp_pix_enabled && store.mp_token_set);
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -1208,7 +1209,7 @@ export default function Pdv() {
       }
       const dataUrl = await QRCode.toDataURL(json.brcode, { width: 260, margin: 1 });
       setPixQrImage(dataUrl);
-      setPixQrLabel("Mercado Pago (automático)");
+      setPixQrLabel("Pix 1");
       setInterCharge({ txid: json.txid, status: "pendente", paidAmount: null, amount: json.amount ?? total });
     } catch {
       setError("Não deu pra falar com o servidor agora. Dá pra usar o QR manual.");
@@ -2673,32 +2674,27 @@ export default function Pdv() {
 
         {paymentMethod === "pix" && !splitMode && (
           <div className="mt-4 space-y-3 rounded-xl border border-white/10 p-3.5">
-            {!store.pix_key_1 && !store.pix_key_2 && !(store.mp_pix_enabled && store.mp_token_set) ? (
+            {!store.pix_key_1 && !store.pix_key_2 && !mpOn ? (
               <p className="text-sm text-white/40">
                 Nenhuma chave Pix cadastrada ainda — configure em Configurações.
               </p>
             ) : (
               <>
-                {store.mp_pix_enabled && store.mp_token_set && (
-                  <button
-                    onClick={generateInterQr}
-                    disabled={interLoading || pixQrLoading || total <= 0}
-                    className={`w-full rounded-lg border px-3 py-2 text-sm font-semibold transition disabled:opacity-60 ${
-                      pixQrLabel === "Mercado Pago (automático)"
-                        ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
-                        : "border-[#34E88C]/40 bg-[#34E88C]/[0.06] text-[#34E88C] hover:bg-[#34E88C]/10"
-                    }`}
-                  >
-                    {interLoading ? "Gerando…" : "Mercado Pago · confirma sozinho"}
-                  </button>
-                )}
-                {store.mp_pix_enabled && store.mp_token_set && (store.pix_key_1 || store.pix_key_2) && (
-                  <p className="text-xs text-white/40">
-                    QR manual (sem taxa, você confere no banco) — bom pra cliente de confiança:
-                  </p>
-                )}
                 <div className="flex flex-wrap gap-2">
-                  {store.pix_key_1 && !(store.mp_pix_enabled && store.mp_token_set) && (
+                  {mpOn && (
+                    <button
+                      onClick={generateInterQr}
+                      disabled={interLoading || pixQrLoading || total <= 0}
+                      className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition disabled:opacity-60 ${
+                        pixQrLabel === "Pix 1"
+                          ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
+                          : "border-white/10 bg-white/[0.03] text-white/60 hover:border-[#34E88C]/40 hover:text-[#34E88C]"
+                      }`}
+                    >
+                      {interLoading ? "Gerando…" : "Pix 1"}
+                    </button>
+                  )}
+                  {store.pix_key_1 && !(mpOn) && (
                     <button
                       onClick={() => generatePixQr(store.pix_key_1!, store.pix_key_1_label || "Conta 1")}
                       disabled={pixQrLoading}
@@ -2713,15 +2709,15 @@ export default function Pdv() {
                   )}
                   {store.pix_key_2 && (
                     <button
-                      onClick={() => generatePixQr(store.pix_key_2!, store.pix_key_2_label || "Conta 2")}
+                      onClick={() => generatePixQr(store.pix_key_2!, mpOn ? "Pix 2" : store.pix_key_2_label || "Conta 2")}
                       disabled={pixQrLoading}
                       className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition disabled:opacity-60 ${
-                        pixQrLabel === (store.pix_key_2_label || "Conta 2")
+                        pixQrLabel === (mpOn ? "Pix 2" : store.pix_key_2_label || "Conta 2")
                           ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
                           : "border-white/10 bg-white/[0.03] text-white/60 hover:border-[#34E88C]/40 hover:text-[#34E88C]"
                       }`}
                     >
-                      {store.pix_key_2_label || "Conta 2"}
+                      {mpOn ? "Pix 2" : store.pix_key_2_label || "Conta 2"}
                     </button>
                   )}
                 </div>
