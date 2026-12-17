@@ -20,8 +20,14 @@ export async function POST(request: Request) {
       return Response.json({ ok: true, message: "O token foi aceito, mas o Mercado Pago não deixou ler o nome da conta. Faça um Pix de teste no PDV pra confirmar." });
     }
     const who = account.nickname || account.email || (account.id ? `conta ${account.id}` : "sua conta");
-    const prod = token.startsWith("TEST-") ? " Atenção: esse é um token de TESTE — troque pelo de produção pra receber de verdade." : "";
-    return Response.json({ ok: !token.startsWith("TEST-"), message: `Conectado ao Mercado Pago: ${who}.${prod}` });
+    const isTest = token.startsWith("TEST-") || /^TESTUSER/i.test(String(account.nickname ?? ""));
+    if (isTest) {
+      return Response.json({
+        ok: false,
+        message: `Esse token é de TESTE (conta ${who}): os Pix não são de verdade. Copie o Access Token da aba Produção, no painel do Mercado Pago.`,
+      });
+    }
+    return Response.json({ ok: true, message: `Conectado ao Mercado Pago: ${who}.` });
   } catch (e) {
     if (e instanceof MpApiError) return Response.json({ ok: false, message: e.message });
     return Response.json({ ok: false, message: "Não deu pra falar com o Mercado Pago agora." });
