@@ -26,7 +26,8 @@ export type Store = {
   brand_color: string;
   accent_color: string;
   logo_url: string | null;
-  settings_pin: string | null;
+  // O PIN em si fica num cofre no banco; aqui só se sabe se a loja tem um.
+  settings_pin_set: boolean;
 };
 
 export const StoreContext = createContext<Store | null>(null);

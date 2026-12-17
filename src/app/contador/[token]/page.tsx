@@ -19,11 +19,15 @@ export default async function PainelContador({
   const { token } = await params;
   const supabase = getSupabaseAdmin();
 
-  const { data: store } = await supabase
-    .from("stores")
-    .select("id, name, slug")
-    .eq("accountant_token", token)
-    .maybeSingle();
+  // O código do link fica no cofre (store_secrets), que só o servidor lê.
+  // Um texto que não é UUID vira "não encontrado" sem nem consultar o banco.
+  const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(token);
+  const { data: secret } = isUuid
+    ? await supabase.from("store_secrets").select("store_id").eq("accountant_token", token).maybeSingle()
+    : { data: null };
+  const { data: store } = secret
+    ? await supabase.from("stores").select("id, name, slug").eq("id", secret.store_id).maybeSingle()
+    : { data: null };
 
   if (!store) notFound();
 

@@ -39,7 +39,10 @@ export default function Configuracoes() {
   // mesmo login do dono — pensada pra quando alguém vai cobrir a loja
   // usando a sua própria conta em vez de um acesso separado de equipe.
   const [pinChecking, setPinChecking] = useState(true);
-  const [settingsPin, setSettingsPin] = useState<string | null>(null);
+  // O PIN em si nunca chega ao navegador (fica num cofre no banco); aqui só
+  // se sabe SE existe, e a conferência é feita pelo servidor.
+  const [pinSet, setPinSet] = useState(false);
+  const [checkingUnlock, setCheckingUnlock] = useState(false);
   const [unlocked, setUnlocked] = useState(false);
   const [pinInput, setPinInput] = useState("");
   const [pinError, setPinError] = useState<string | null>(null);
@@ -127,7 +130,7 @@ export default function Configuracoes() {
     getSupabase()
       .from("stores")
       .select(
-        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, accountant_token, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin",
+        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set",
       )
       .eq("id", store.id)
       .single()
@@ -139,7 +142,6 @@ export default function Configuracoes() {
         if (data.open_days) setOpenDays(data.open_days);
         setManuallyClosed(data.manually_closed);
         setHideOutOfStock(data.hide_out_of_stock);
-        setAccountantToken(data.accountant_token);
         if (data.brand_color) setBrandColor(data.brand_color);
         if (data.accent_color) setAccentColor(data.accent_color);
         setCashbackPercent(data.cashback_percent > 0 ? String(data.cashback_percent) : "");
@@ -166,8 +168,17 @@ export default function Configuracoes() {
         setPixKey2Label(data.pix_key_2_label ?? "");
         setPixReceiverName(data.pix_receiver_name ?? "");
         setPixCity(data.pix_city ?? "");
-        setSettingsPin(data.settings_pin ?? null);
+        setPinSet(!!data.settings_pin_set);
         setPinChecking(false);
+      });
+  }, [store.id]);
+
+  // Link do contador: o código fica no cofre, só o dono consegue buscar.
+  useEffect(() => {
+    getSupabase()
+      .rpc("get_accountant_token", { p_store_id: store.id })
+      .then(({ data }) => {
+        if (typeof data === "string") setAccountantToken(data);
       });
   }, [store.id]);
 
@@ -180,10 +191,21 @@ export default function Configuracoes() {
     }
   }, [store.id]);
 
-  function handleUnlock(e: FormEvent) {
+  async function handleUnlock(e: FormEvent) {
     e.preventDefault();
+    if (checkingUnlock) return;
     setPinError(null);
-    if (pinInput === settingsPin) {
+    setCheckingUnlock(true);
+    const { data: ok, error: checkError } = await getSupabase().rpc("check_settings_pin", {
+      p_store_id: store.id,
+      p_pin: pinInput,
+    });
+    setCheckingUnlock(false);
+    if (checkError) {
+      setPinError("Não deu pra conferir o PIN agora. Tente de novo.");
+      return;
+    }
+    if (ok === true) {
       setUnlocked(true);
       setPinInput("");
       try {
@@ -203,9 +225,16 @@ export default function Configuracoes() {
       return;
     }
     setSavingPin(true);
-    await getSupabase().from("stores").update({ settings_pin: newPin }).eq("id", store.id);
+    const { error: pinError2 } = await getSupabase().rpc("set_settings_pin", {
+      p_store_id: store.id,
+      p_pin: newPin,
+    });
     setSavingPin(false);
-    setSettingsPin(newPin);
+    if (pinError2) {
+      setError("Não deu pra salvar o PIN: " + pinError2.message);
+      return;
+    }
+    setPinSet(true);
     setNewPin("");
     setPinSaved(true);
     setTimeout(() => setPinSaved(false), 2500);
@@ -214,9 +243,16 @@ export default function Configuracoes() {
   async function handleRemovePin() {
     if (!window.confirm("Desativar a trava de 4 dígitos? Quem tiver acesso completo vai poder abrir Configurações direto.")) return;
     setSavingPin(true);
-    await getSupabase().from("stores").update({ settings_pin: null }).eq("id", store.id);
+    const { error: removeError } = await getSupabase().rpc("set_settings_pin", {
+      p_store_id: store.id,
+      p_pin: null,
+    });
     setSavingPin(false);
-    setSettingsPin(null);
+    if (removeError) {
+      setError("Não deu pra desativar o PIN: " + removeError.message);
+      return;
+    }
+    setPinSet(false);
   }
 
   async function handleSavePix(e: FormEvent) {
@@ -253,14 +289,11 @@ export default function Configuracoes() {
   async function regenerateAccountantLink() {
     if (!confirm("Gerar um novo link? O link antigo para de funcionar na hora.")) return;
     setRegeneratingToken(true);
-    const { data, error: regenError } = await getSupabase()
-      .from("stores")
-      .update({ accountant_token: crypto.randomUUID() })
-      .eq("id", store.id)
-      .select("accountant_token")
-      .single();
+    const { data, error: regenError } = await getSupabase().rpc("regenerate_accountant_token", {
+      p_store_id: store.id,
+    });
     setRegeneratingToken(false);
-    if (!regenError && data) setAccountantToken(data.accountant_token);
+    if (!regenError && typeof data === "string") setAccountantToken(data);
   }
 
   async function handleSaveStore(e: FormEvent) {
@@ -488,7 +521,7 @@ export default function Configuracoes() {
     return <p className="text-sm text-slate-500">Carregando…</p>;
   }
 
-  if (settingsPin && !unlocked) {
+  if (pinSet && !unlocked) {
     return (
       <div className="mx-auto max-w-xs pt-12 text-center">
         <p className="text-3xl">🔒</p>
@@ -512,10 +545,10 @@ export default function Configuracoes() {
           {pinError && <p className="text-sm text-red-600">{pinError}</p>}
           <button
             type="submit"
-            disabled={pinInput.length !== 4}
+            disabled={pinInput.length !== 4 || checkingUnlock}
             className="w-full rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-amber-300 disabled:opacity-60 dark:bg-blue-800"
           >
-            Entrar
+            {checkingUnlock ? "Conferindo…" : "Entrar"}
           </button>
         </form>
       </div>
@@ -663,7 +696,7 @@ export default function Configuracoes() {
           a pessoa mexe em tudo normalmente (PDV, Pedidos etc.), mas pra entrar aqui em
           Configurações precisa saber o PIN.
         </p>
-        {settingsPin ? (
+        {pinSet ? (
           <div className="mt-3 flex items-center gap-3">
             <span className="rounded-lg bg-green-100 px-3 py-1.5 text-sm font-medium text-green-700 dark:bg-green-900/40 dark:text-green-400">
               Trava ativada
@@ -692,7 +725,7 @@ export default function Configuracoes() {
             disabled={savingPin || newPin.length !== 4}
             className="rounded-lg border border-slate-300 px-4 py-2 text-sm font-medium text-slate-700 disabled:opacity-60 dark:border-slate-700 dark:text-slate-300"
           >
-            {savingPin ? "Salvando…" : settingsPin ? "Trocar PIN" : "Ativar trava"}
+            {savingPin ? "Salvando…" : pinSet ? "Trocar PIN" : "Ativar trava"}
           </button>
           {pinSaved && <span className="text-sm text-green-600">Salvo!</span>}
         </form>

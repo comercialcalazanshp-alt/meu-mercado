@@ -368,7 +368,7 @@ export default function Pdv() {
   const [contagemPinDraft, setContagemPinDraft] = useState("");
   const [pricePinDraft, setPricePinDraft] = useState("");
   const [priceError, setPriceError] = useState<string | null>(null);
-  const needsPin = !!store.settings_pin || pinForced;
+  const needsPin = !!store.settings_pin_set || pinForced;
   const searchInputRef = useRef<HTMLInputElement>(null);
 
   // Salva o carrinho em andamento no navegador — se a página recarregar no
@@ -908,26 +908,23 @@ export default function Pdv() {
     setCart((prev) => prev.map((l) => (l.productId === productId ? { ...l, quantity: round3(value) } : l)));
   }
 
-  // Confere a senha de configuração (4 dígitos) com o valor ATUAL no banco — se
-  // a senha foi criada ou trocada depois que a tela abriu, o valor guardado
-  // aqui estaria velho. Sem permissão pra ler, usa o que a tela já tem.
-  // Devolve a mensagem de erro, ou null se pode seguir (inclusive quando a
-  // loja não tem senha de configuração).
+  // Confere a senha de configuração (4 dígitos) no SERVIDOR — a senha nunca
+  // chega ao navegador, então ninguém da equipe consegue "ler" ela. Vale o
+  // valor ATUAL no banco, mesmo se a senha foi criada ou trocada depois que a
+  // tela abriu. Devolve a mensagem de erro, ou null se pode seguir (inclusive
+  // quando a loja não tem senha de configuração).
   async function checkPin(draft: string): Promise<string | null> {
-    let pin: string | null = store.settings_pin ?? null;
-    const { data, error: readError } = await getSupabase()
-      .from("stores")
-      .select("settings_pin")
-      .eq("id", store.id)
-      .maybeSingle();
-    if (!readError && data) pin = data.settings_pin ?? null;
-    if (!pin) return null;
+    const { data: ok, error: checkError } = await getSupabase().rpc("check_settings_pin", {
+      p_store_id: store.id,
+      p_pin: draft.trim(),
+    });
+    if (checkError) return "Não deu pra conferir a senha agora. Tente de novo.";
+    if (ok === true) return null;
     if (!draft.trim()) {
       setPinForced(true);
       return "Digite a senha de configuração pra confirmar.";
     }
-    if (draft.trim() !== pin) return "Senha incorreta.";
-    return null;
+    return "Senha incorreta.";
   }
 
   function openStockAdd(line: CartLine) {
