@@ -55,50 +55,55 @@ async function call(token: string, method: string, path: string, body?: unknown,
   return json;
 }
 
-export type MpPayment = {
-  id: number;
-  status: string; // pending | approved | cancelled | rejected | expired | in_process ...
+// Pedido (order) do Mercado Pago. Pago = status "processed" + status_detail "accredited".
+export type MpOrder = {
+  id: string;
+  status: string; // created | action_required | processing | processed | canceled | failed | refunded | charged_back
   status_detail?: string;
-  transaction_amount?: number;
+  total_amount?: string;
   external_reference?: string;
-  date_of_expiration?: string | null;
-  point_of_interaction?: { transaction_data?: { qr_code?: string; qr_code_base64?: string } };
+  transactions?: {
+    payments?: { id?: string; status?: string; status_detail?: string; amount?: string; payment_method?: { qr_code?: string } }[];
+  };
 };
 
-// Formato que o MP pede: 2026-12-17T15:30:00.000-03:00
-function toMpDate(date: Date) {
-  const local = new Date(date.getTime() - 3 * 3600 * 1000);
-  return local.toISOString().replace("Z", "-03:00");
-}
-
-export async function createPixPayment(
+// Cria um pedido de Pix (API de Orders — a de Pagamentos está sendo descontinuada).
+// Validade do Pix: no mínimo 30 minutos, em formato ISO 8601 (PT30M).
+export async function createPixOrder(
   token: string,
-  params: { txid: string; amount: number; description: string; notificationUrl: string; expiresAt: Date },
+  params: { txid: string; amount: number; expiresInMinutes: number },
 ) {
-  const json = (await call(
+  const value = params.amount.toFixed(2);
+  return (await call(
     token,
     "POST",
-    "/v1/payments",
+    "/v1/orders",
     {
-      transaction_amount: params.amount,
-      description: params.description.slice(0, 200),
-      payment_method_id: "pix",
+      type: "online",
+      total_amount: value,
       external_reference: params.txid,
-      notification_url: params.notificationUrl,
-      date_of_expiration: toMpDate(params.expiresAt),
+      processing_mode: "automatic",
+      transactions: {
+        payments: [
+          {
+            amount: value,
+            payment_method: { id: "pix", type: "bank_transfer" },
+            expiration_time: `PT${params.expiresInMinutes}M`,
+          },
+        ],
+      },
       payer: { email: "cliente@example.com" },
     },
-    params.txid, // a mesma cobrança nunca é criada duas vezes
-  )) as MpPayment;
-  return json;
+    params.txid, // o mesmo pedido nunca é criado duas vezes
+  )) as MpOrder;
 }
 
-export async function getPayment(token: string, paymentId: string | number) {
-  return (await call(token, "GET", `/v1/payments/${encodeURIComponent(String(paymentId))}`)) as MpPayment;
+export async function getOrder(token: string, orderId: string) {
+  return (await call(token, "GET", `/v1/orders/${encodeURIComponent(orderId)}`)) as MpOrder;
 }
 
-export async function cancelPayment(token: string, paymentId: string | number) {
-  await call(token, "PUT", `/v1/payments/${encodeURIComponent(String(paymentId))}`, { status: "cancelled" });
+export async function cancelOrder(token: string, orderId: string) {
+  await call(token, "POST", `/v1/orders/${encodeURIComponent(orderId)}/cancel`);
 }
 
 // confirma que o token funciona e mostra de quem é a conta

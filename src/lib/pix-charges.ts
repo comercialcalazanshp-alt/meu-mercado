@@ -1,7 +1,7 @@
 import "server-only";
 import { createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { getPayment } from "@/lib/mercadopago";
+import { getOrder } from "@/lib/mercadopago";
 
 export type PixCharge = {
   id: string;
@@ -61,14 +61,14 @@ export async function syncCharge(txid: string): Promise<PixCharge | null> {
   const token = await getStoreMpToken(charge.store_id);
   if (!token) return charge as PixCharge;
 
-  const payment = await getPayment(token, charge.provider_id);
-  // tem que ser o pagamento DESSA cobrança
-  if (payment.external_reference !== charge.txid || String(payment.id) !== String(charge.provider_id)) {
+  const order = await getOrder(token, charge.provider_id);
+  // tem que ser o pedido DESSA cobrança
+  if (order.external_reference !== charge.txid || String(order.id) !== String(charge.provider_id)) {
     return charge as PixCharge;
   }
 
-  if (payment.status === "approved") {
-    const received = Number(payment.transaction_amount ?? 0);
+  if (order.status === "processed" && (order.status_detail === "accredited" || order.status_detail === "partially_refunded")) {
+    const received = Number(order.total_amount ?? 0);
     if (received + 0.001 >= Number(charge.amount)) {
       const { data } = await admin
         .from("pix_charges")
@@ -84,7 +84,7 @@ export async function syncCharge(txid: string): Promise<PixCharge | null> {
     return charge as PixCharge; // valor menor que o da venda: segue pendente, o caixa decide
   }
 
-  const cancelled = payment.status === "cancelled" || payment.status === "rejected" || payment.status === "refunded" || payment.status === "charged_back";
+  const cancelled = ["canceled", "failed", "refunded", "charged_back"].includes(order.status);
   const venceu = new Date(charge.expires_at).getTime() + 30_000 < Date.now();
   if (cancelled || venceu) {
     const { data } = await admin

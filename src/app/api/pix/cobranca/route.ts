@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { MpApiError, createPixPayment } from "@/lib/mercadopago";
+import { MpApiError, createPixOrder } from "@/lib/mercadopago";
 import { authorizeStore, getStoreMpToken } from "@/lib/pix-charges";
 
 export const runtime = "nodejs";
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   }
 
   const admin = getSupabaseAdmin();
-  const { data: store } = await admin.from("stores").select("id, name, mp_pix_enabled").eq("id", body.store_id!).maybeSingle();
+  const { data: store } = await admin.from("stores").select("id, mp_pix_enabled").eq("id", body.store_id!).maybeSingle();
   if (!store?.mp_pix_enabled) {
     return Response.json({ error: "O Pix automático do Mercado Pago não está ligado nas Configurações." }, { status: 409 });
   }
@@ -30,20 +30,13 @@ export async function POST(request: Request) {
     return Response.json({ error: "Falta colar o token do Mercado Pago nas Configurações." }, { status: 409 });
   }
 
-  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
   const txid = randomUUID().replace(/-/g, "");
   const expiresAt = new Date(Date.now() + EXPIRES_MINUTES * 60 * 1000);
 
   try {
-    const payment = await createPixPayment(token, {
-      txid,
-      amount,
-      description: `Compra em ${store.name}`,
-      notificationUrl: `https://${host}/api/mercadopago/webhook/${txid}`,
-      expiresAt,
-    });
-    const brcode = payment.point_of_interaction?.transaction_data?.qr_code;
-    if (!payment.id || !brcode) {
+    const order = await createPixOrder(token, { txid, amount, expiresInMinutes: EXPIRES_MINUTES });
+    const brcode = order.transactions?.payments?.[0]?.payment_method?.qr_code;
+    if (!order.id || !brcode) {
       return Response.json({ error: "O Mercado Pago criou a cobrança mas não devolveu o código do Pix." }, { status: 502 });
     }
 
@@ -52,7 +45,7 @@ export async function POST(request: Request) {
       txid,
       amount,
       provider: "mercadopago",
-      provider_id: String(payment.id),
+      provider_id: String(order.id),
       pix_copia_cola: brcode,
       expires_at: expiresAt.toISOString(),
       created_by: auth.userId,
