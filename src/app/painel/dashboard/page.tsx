@@ -687,6 +687,9 @@ export default function Dashboard() {
   const [creditPayments, setCreditPayments] = useState<CreditPayment[]>([]);
   const [creditDiscounts, setCreditDiscounts] = useState<CreditDiscount[]>([]);
   const [prevCreditDiscounts, setPrevCreditDiscounts] = useState<CreditDiscount[]>([]);
+  // Taxa do Pix automático (Mercado Pago): cobranças pagas do período + % cadastrado
+  const [pixCharges, setPixCharges] = useState<{ paid_amount: number; paid_at: string }[]>([]);
+  const [feePixPercent, setFeePixPercent] = useState(0);
 
   const range = useMemo(() => {
     if (period === "custom" && customSince && customUntil) {
@@ -714,7 +717,7 @@ export default function Dashboard() {
       const supabase = getSupabase();
       const { since, until, prevSince, prevUntil } = range;
 
-      const [ordersRes, partnershipsRes, clubRes, entregadoresRes, expensesRes, profitRes, prevProfitRes, creditPaymentsRes, creditDiscountsRes] = await Promise.all([
+      const [ordersRes, partnershipsRes, clubRes, entregadoresRes, expensesRes, profitRes, prevProfitRes, creditPaymentsRes, creditDiscountsRes, pixChargesRes, feeRes] = await Promise.all([
         // O banco devolve no máximo 1.000 linhas por consulta: 60 dias de vendas
         // passam disso, e sem buscar página por página as vendas mais NOVAS sumiam
         // do faturamento (o custo, que vem de outra conta, contava tudo — o lucro
@@ -770,6 +773,15 @@ export default function Dashboard() {
           .ilike("note", "Desconto%")
           .gte("created_at", prevSince.toISOString())
           .lt("created_at", until.toISOString()),
+        // Pix cobrado pelo Mercado Pago (Pix 1 do PDV): o banco desconta uma taxa de cada um
+        supabase
+          .from("pix_charges")
+          .select("paid_amount, paid_at")
+          .eq("store_id", store.id)
+          .eq("status", "pago")
+          .gte("paid_at", prevSince.toISOString())
+          .lt("paid_at", until.toISOString()),
+        supabase.from("stores").select("fee_pix_percent").eq("id", store.id).maybeSingle(),
       ]);
       if (cancelled) return;
 
@@ -813,6 +825,8 @@ export default function Dashboard() {
       if (!profitRes.error && profitRes.data?.length) setProfit(profitRes.data[0]);
       if (!prevProfitRes.error && prevProfitRes.data?.length) setPrevProfit(prevProfitRes.data[0]);
       setCreditPayments((creditPaymentsRes.data ?? []) as CreditPayment[]);
+      setPixCharges(((pixChargesRes.data ?? []) as { paid_amount: number | null; paid_at: string | null }[]).map((c) => ({ paid_amount: Number(c.paid_amount ?? 0), paid_at: c.paid_at ?? "" })));
+      setFeePixPercent(Number(feeRes.data?.fee_pix_percent ?? 0));
       {
         const allDiscounts = (creditDiscountsRes.data ?? []) as CreditDiscount[];
         setCreditDiscounts(allDiscounts.filter((d) => new Date(d.created_at) >= since));
@@ -1007,7 +1021,15 @@ export default function Dashboard() {
   // dinheiro que a loja não vai receber, então sai do lucro.
   const descontosFiado = creditDiscounts.reduce((s, d) => s + Number(d.amount), 0);
   const prevDescontosFiado = prevCreditDiscounts.reduce((s, d) => s + Number(d.amount), 0);
-  const lucroAntesDescontosFiado = faturamentoTotal - custoProdutos - totalDespesas - custoEntregadoresTotal;
+  // Taxa do Pix 1 (Mercado Pago): % cadastrado em Configurações sobre cada Pix recebido,
+  // arredondada por cobrança (o Mercado Pago arredonda cada uma separado).
+  const feeOf = (amount: number) => Math.round(amount * feePixPercent) / 100;
+  const pixPeriodCharges = pixCharges.filter((c) => new Date(c.paid_at) >= range.since);
+  const pixPrevCharges = pixCharges.filter((c) => new Date(c.paid_at) < range.since);
+  const pixRecebidoMP = pixPeriodCharges.reduce((s, c) => s + c.paid_amount, 0);
+  const taxaPix = pixPeriodCharges.reduce((s, c) => s + feeOf(c.paid_amount), 0);
+  const prevTaxaPix = pixPrevCharges.reduce((s, c) => s + feeOf(c.paid_amount), 0);
+  const lucroAntesDescontosFiado = faturamentoTotal - custoProdutos - totalDespesas - custoEntregadoresTotal - taxaPix;
   const lucroLiquido = lucroAntesDescontosFiado - descontosFiado;
   const prevCustoProdutos = prevProfit?.cogs ?? 0;
   // Usa prevTotalDespesas (mesma query client-side, mesmo corte de data que
@@ -1017,7 +1039,7 @@ export default function Dashboard() {
   // duas fontes faria o período atual e o anterior usarem regras de data
   // diferentes pro mesmo tipo de número, distorcendo o "vs. período anterior".
   const prevLucroLiquido =
-    prevFaturamentoTotal - prevCustoProdutos - prevTotalDespesas - prevCustoEntregadoresTotal - prevDescontosFiado;
+    prevFaturamentoTotal - prevCustoProdutos - prevTotalDespesas - prevCustoEntregadoresTotal - prevTaxaPix - prevDescontosFiado;
 
   // ---------- Lucro que já é dinheiro de verdade (base pra "quanto posso tirar") ----------
   // lucroLiquido conta venda fiado como faturamento normal, mesmo o dinheiro
@@ -1264,6 +1286,17 @@ export default function Dashboard() {
                     <span className="text-white/55">Pagamento a entregadores (pago + a pagar)</span>
                     <span className="font-bold tabular-nums">{formatCurrency(custoEntregadoresTotal)}</span>
                   </div>
+                  {taxaPix > 0 && (
+                    <div className="border-b border-white/[0.06] py-2 text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-white/55">Taxa do Pix (Mercado Pago)</span>
+                        <span className="font-bold tabular-nums">{formatCurrency(taxaPix)}</span>
+                      </div>
+                      <p className="mt-1 text-xs text-white/30">
+                        {feePixPercent.toString().replace(".", ",")}% sobre {formatCurrency(pixRecebidoMP)} recebidos no Pix 1 ({pixPeriodCharges.length} Pix)
+                      </p>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between border-b border-white/[0.06] py-2 text-sm">
                     <span className="text-white/55">Descontos dados na cobrança de fiado</span>
                     <span className="font-bold tabular-nums">{formatCurrency(descontosFiado)}</span>

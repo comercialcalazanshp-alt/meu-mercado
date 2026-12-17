@@ -1251,7 +1251,7 @@ export default function Configuracoes() {
           Taxas da maquininha/gateway
         </h2>
         <p className="mt-0.5 text-xs text-slate-400 dark:text-slate-500">
-          Preenche com o que a PagBank/Efí cobra, só pra você acompanhar o custo — não afeta o valor cobrado do cliente.
+          Não afeta o valor cobrado do cliente. A taxa do Pix (%) é descontada do lucro do painel sobre os Pix recebidos pelo Pix 1 (Mercado Pago). Os outros campos são só pra você acompanhar.
         </p>
         <div className="mt-2 grid grid-cols-3 gap-2">
           <div>
