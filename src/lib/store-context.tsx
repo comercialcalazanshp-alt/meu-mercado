@@ -31,6 +31,9 @@ export type Store = {
   mp_token_set: boolean;
   mp_pix_auto_finalize: boolean;
   pdv_pix_animation_enabled: boolean;
+  // Cores personalizadas do PDV (Configurações → Cores do PDV)
+  pdv_theme: unknown | null;
+  pdv_theme_enabled: boolean;
   // Tela de descanso do PDV (aparece depois de um tempo sem mexer no caixa)
   pdv_idle_enabled: boolean;
   pdv_idle_minutes: number;

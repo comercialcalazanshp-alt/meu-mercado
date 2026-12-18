@@ -8,6 +8,7 @@ import { buildReceiptHtml, printHtml } from "@/lib/receipt";
 import { buildPixBRCode } from "@/lib/pix-brcode";
 import PdvIdleScreen from "./IdleScreen";
 import PixPaidCelebration from "./PixPaidCelebration";
+import { sanitizeTheme, themeStyle } from "@/lib/pdv-theme";
 import { daysOverdue } from "@/lib/credit";
 import { buildProductIndex, searchProducts, normalizeSearch } from "@/lib/product-search";
 import {
@@ -322,6 +323,11 @@ function IconPencil({ className }: { className?: string }) {
 
 export default function Pdv() {
   const store = useStore();
+  // Cores personalizadas (Configurações → Cores do PDV): só vale com o liga/desliga ligado.
+  // Cor inválida no banco é ignorada, então o PDV nunca quebra por causa disso.
+  const pdvTheme = useMemo(() => (store.pdv_theme_enabled ? sanitizeTheme(store.pdv_theme) : null), [store.pdv_theme, store.pdv_theme_enabled]);
+  const pdvThemeStyle = useMemo(() => (pdvTheme ? themeStyle(pdvTheme, store.accent_color) : undefined), [pdvTheme, store.accent_color]);
+  const payOwn = pdvTheme?.payOwn === true;
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [kits, setKits] = useState<KitOption[]>([]);
@@ -1712,7 +1718,7 @@ export default function Pdv() {
   ];
 
   return (
-    <div className="relative overflow-hidden rounded-[22px] bg-black">
+    <div className="relative overflow-hidden rounded-[22px] bg-[var(--pdv-bg,#000)]" style={pdvThemeStyle}>
       {pixCelebrate && pixCelebrate.amount > 0 && (
         <PixPaidCelebration key={pixCelebrate.key} amount={pixCelebrate.amount} onDone={() => setPixCelebrate(null)} />
       )}
@@ -1738,7 +1744,7 @@ export default function Pdv() {
       <div
         aria-hidden
         className="pointer-events-none absolute left-1/2 -top-44 h-[520px] w-[520px] -translate-x-1/2 rounded-full opacity-50 blur-[90px]"
-        style={{ background: "radial-gradient(circle, rgba(52,232,140,0.16), transparent 65%)" }}
+        style={{ background: "radial-gradient(circle, var(--pdv-glow-ok,rgba(52,232,140,0.16)), transparent 65%)" }}
       />
       <div
         aria-hidden
@@ -1748,14 +1754,14 @@ export default function Pdv() {
       <div
         aria-hidden
         className="pointer-events-none absolute -left-36 -bottom-16 h-[380px] w-[380px] rounded-full opacity-30 blur-[90px]"
-        style={{ background: "radial-gradient(circle, rgba(240,187,94,0.12), transparent 65%)" }}
+        style={{ background: "radial-gradient(circle, var(--pdv-glow-warn,rgba(240,187,94,0.12)), transparent 65%)" }}
       />
 
-      <div className="relative grid grid-cols-1 gap-5 p-4 text-[#F5F3EF] sm:p-6 lg:grid-cols-[1fr_400px]">
+      <div className="relative grid grid-cols-1 gap-5 p-4 text-[var(--pdv-tx,#F5F3EF)] sm:p-6 lg:grid-cols-[1fr_400px]">
       <div>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
-            <h1 className="text-2xl font-extrabold tracking-tight text-[#F5F3EF]">
+            <h1 className="text-2xl font-extrabold tracking-tight text-[var(--pdv-tx,#F5F3EF)]">
               PDV <span className="font-normal text-white/35">— venda no balcão</span>
             </h1>
             {sellerEmail && (
@@ -1814,7 +1820,7 @@ export default function Pdv() {
         )}
 
         {caixaAberto === false && (
-          <p className="mt-3 flex items-center gap-2 rounded-xl border border-[#F0BB5E]/25 bg-[#F0BB5E]/10 px-3 py-2.5 text-sm text-[#F0BB5E]">
+          <p className="mt-3 flex items-center gap-2 rounded-xl border border-[var(--pdv-warn,#F0BB5E)]/25 bg-[var(--pdv-warn,#F0BB5E)]/10 px-3 py-2.5 text-sm text-[var(--pdv-warn,#F0BB5E)]">
             <IconWarning className="h-4 w-4 shrink-0" />
             O caixa de hoje ainda não foi aberto.{" "}
             <a href="/painel/caixa" className="font-semibold underline underline-offset-2">
@@ -1824,7 +1830,7 @@ export default function Pdv() {
         )}
 
         {!isOnline && (
-          <p className="mt-3 flex items-center gap-2 rounded-xl border border-[#FF5C68]/25 bg-[#FF5C68]/10 px-3 py-2.5 text-sm text-[#FF5C68]">
+          <p className="mt-3 flex items-center gap-2 rounded-xl border border-[var(--pdv-bad,#FF5C68)]/25 bg-[var(--pdv-bad,#FF5C68)]/10 px-3 py-2.5 text-sm text-[var(--pdv-bad,#FF5C68)]">
             <IconWarning className="h-4 w-4 shrink-0" />
             Sem internet — o PDV continua vendendo normal e guarda tudo pra sincronizar quando a conexão voltar.
           </p>
@@ -1867,15 +1873,15 @@ export default function Pdv() {
                         onClick={() => addToCart(p)}
                         className="w-full rounded-xl border border-white/10 bg-white/[0.04] px-3 py-3 text-left transition hover:bg-white/[0.08] active:scale-[0.98]"
                       >
-                        <span className="block pr-7 text-sm font-semibold leading-tight text-[#F5F3EF]">{p.name}</span>
+                        <span className="block pr-7 text-sm font-semibold leading-tight text-[var(--pdv-tx,#F5F3EF)]">{p.name}</span>
                         <span className="mt-1 block text-xs text-white/40">{formatCurrency(p.price)}</span>
-                        <span className={`mt-1 block text-[11px] ${resta > 0 ? "text-white/30" : "text-[#FF5C68]"}`}>
+                        <span className={`mt-1 block text-[11px] ${resta > 0 ? "text-white/30" : "text-[var(--pdv-bad,#FF5C68)]"}`}>
                           {resta > 0 ? `restam ${resta}` : "acabou"}
                         </span>
                       </button>
                       {q > 0 && (
                         <>
-                          <span className="pointer-events-none absolute right-2 top-2 flex h-7 min-w-7 items-center justify-center rounded-full bg-[var(--mm-accent)] px-1.5 text-sm font-bold text-[#0A0A0C]">
+                          <span className="pointer-events-none absolute right-2 top-2 flex h-7 min-w-7 items-center justify-center rounded-full bg-[var(--mm-accent)] px-1.5 text-sm font-bold text-[var(--pdv-ac-tx,#0A0A0C)]">
                             {q}
                           </span>
                           <button
@@ -1907,12 +1913,12 @@ export default function Pdv() {
                         value={contagemDraft[p.id] ?? ""}
                         onChange={(e) => setContagemDraft((prev) => ({ ...prev, [p.id]: e.target.value }))}
                         placeholder={String(p.stock)}
-                        className="w-16 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-center text-sm text-[#F5F3EF] placeholder:text-white/25"
+                        className="w-16 rounded-md border border-white/10 bg-white/[0.04] px-2 py-1 text-center text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                       />
                     </label>
                   ))}
                 </div>
-                {contagemError && <p className="mt-2 text-xs text-[#FF5C68]">{contagemError}</p>}
+                {contagemError && <p className="mt-2 text-xs text-[var(--pdv-bad,#FF5C68)]">{contagemError}</p>}
                 <div className="mt-3 flex flex-wrap items-center gap-2">
                   {needsPin && (
                     <input
@@ -1932,14 +1938,14 @@ export default function Pdv() {
                       }}
                       placeholder="Senha"
                       aria-label="Senha de configuração"
-                      className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-center text-sm font-semibold tracking-widest text-[#F5F3EF] placeholder:tracking-normal placeholder:text-white/25 focus:border-[#F0BB5E]/50 focus:outline-none"
+                      className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-center text-sm font-semibold tracking-widest text-[var(--pdv-tx,#F5F3EF)] placeholder:tracking-normal placeholder:text-white/25 focus:border-[var(--pdv-warn,#F0BB5E)]/50 focus:outline-none"
                     />
                   )}
                   <button
                     type="button"
                     onClick={saveContagem}
                     disabled={contagemSaving}
-                    className="rounded-lg bg-[#F0BB5E] px-3 py-1.5 text-sm font-semibold text-black transition hover:brightness-110 disabled:opacity-60"
+                    className="rounded-lg bg-[var(--pdv-fin,#F0BB5E)] px-3 py-1.5 text-sm font-semibold text-[var(--pdv-fin-tx,#000)] transition hover:brightness-110 disabled:opacity-60"
                   >
                     {contagemSaving ? "Salvando…" : "Salvar contagem"}
                   </button>
@@ -1965,11 +1971,11 @@ export default function Pdv() {
             onKeyDown={handleSearchKeyDown}
             placeholder="Buscar por nome ou passar código de barras…"
             autoComplete="off"
-            className="w-full rounded-xl border border-white/[0.09] bg-white/[0.035] py-3.5 pl-11 pr-4 text-base text-[#F5F3EF] backdrop-blur-xl transition placeholder:text-white/25 focus:border-[var(--mm-accent)]/50 focus:outline-none focus:ring-2 focus:ring-[var(--mm-accent)]/15"
+            className="w-full rounded-xl border border-white/[0.09] bg-white/[0.035] py-3.5 pl-11 pr-4 text-base text-[var(--pdv-tx,#F5F3EF)] backdrop-blur-xl transition placeholder:text-white/25 focus:border-[var(--mm-accent)]/50 focus:outline-none focus:ring-2 focus:ring-[var(--mm-accent)]/15"
           />
 
           {search.trim() && (
-            <div className="absolute z-10 mt-1.5 w-full overflow-hidden rounded-xl border border-white/10 bg-[#141414] shadow-2xl shadow-black/50">
+            <div className="absolute z-10 mt-1.5 w-full overflow-hidden rounded-xl border border-white/10 bg-[var(--pdv-pop,#141414)] shadow-2xl shadow-black/50">
               {loadingProducts ? (
                 <p className="px-4 py-3 text-sm text-white/40">Carregando…</p>
               ) : filtered.length > 0 || filteredKits.length > 0 ? (
@@ -1989,7 +1995,7 @@ export default function Pdv() {
                       onMouseMove={() => setHighlight(i)}
                       className={`flex w-full items-center justify-between gap-3 px-4 py-2.5 text-left text-sm transition ${highlight === i ? "bg-white/[0.10]" : ""}`}
                     >
-                      <span className="flex items-center gap-1.5 text-[#F5F3EF]">
+                      <span className="flex items-center gap-1.5 text-[var(--pdv-tx,#F5F3EF)]">
                         {p.name}
                         {p.sold_by_weight && <IconScale className="h-3.5 w-3.5 text-white/30" />}
                       </span>
@@ -2016,7 +2022,7 @@ export default function Pdv() {
                       <span className="inline-flex items-center gap-1.5 rounded-full bg-[#B98CFF]/15 px-2 py-0.5 text-xs font-semibold text-[#B98CFF]">
                         Kit
                       </span>
-                      <span className="min-w-0 flex-1 truncate px-2 text-[#F5F3EF]">{k.name}</span>
+                      <span className="min-w-0 flex-1 truncate px-2 text-[var(--pdv-tx,#F5F3EF)]">{k.name}</span>
                       <span className="shrink-0 text-white/40">
                         {formatCurrency(k.price)} · {k.buildable > 0 ? `dá pra montar ${k.buildable}` : "sem estoque"}
                       </span>
@@ -2054,40 +2060,40 @@ export default function Pdv() {
                         onChange={(e) => setQuickAddName(e.target.value)}
                         placeholder="Nome do produto"
                         autoFocus
-                        className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                        className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                       />
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           value={quickAddBarcode}
                           onChange={(e) => setQuickAddBarcode(e.target.value)}
                           placeholder="Código de barras (opcional)"
-                          className="w-40 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                          className="w-40 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                         />
                         <input
                           value={quickAddPrice}
                           onChange={(e) => setQuickAddPrice(e.target.value)}
                           placeholder="Preço (R$)"
                           inputMode="decimal"
-                          className="w-28 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                          className="w-28 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                         />
                         <input
                           value={quickAddCost}
                           onChange={(e) => setQuickAddCost(e.target.value)}
                           placeholder="Custo (opcional)"
                           inputMode="decimal"
-                          className="w-28 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                          className="w-28 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                         />
                         <input
                           value={quickAddStock}
                           onChange={(e) => setQuickAddStock(e.target.value)}
                           placeholder={quickAddSoldByWeight ? "Estoque (kg)" : "Estoque"}
                           inputMode="decimal"
-                          className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                          className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                         />
                         <select
                           value={quickAddCategory}
                           onChange={(e) => setQuickAddCategory(e.target.value)}
-                          className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[#F5F3EF]"
+                          className="rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[var(--pdv-tx,#F5F3EF)]"
                         >
                           <option value="">Categoria (opcional)</option>
                           {categories.map((c) => (
@@ -2108,7 +2114,7 @@ export default function Pdv() {
                         <button
                           type="submit"
                           disabled={quickAddSaving}
-                          className="rounded-lg bg-[#F0BB5E] px-3 py-1.5 text-sm font-semibold text-[#241705] disabled:opacity-60"
+                          className="rounded-lg bg-[var(--pdv-fin,#F0BB5E)] px-3 py-1.5 text-sm font-semibold text-[var(--pdv-fin-tx,#241705)] disabled:opacity-60"
                         >
                           {quickAddSaving ? "Salvando…" : "Salvar e adicionar"}
                         </button>
@@ -2128,7 +2134,7 @@ export default function Pdv() {
             </p>
             <button
               onClick={cancelSale}
-              className="inline-flex items-center gap-1 text-sm font-medium text-[#FF5C68] hover:underline"
+              className="inline-flex items-center gap-1 text-sm font-medium text-[var(--pdv-bad,#FF5C68)] hover:underline"
             >
               <IconTrash className="h-3.5 w-3.5" />
               Cancelar venda
@@ -2154,13 +2160,13 @@ export default function Pdv() {
             >
             <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center sm:justify-between">
               <div className="min-w-0 flex-1">
-                <p className="break-words font-medium text-[#F5F3EF]">{line.name}</p>
+                <p className="break-words font-medium text-[var(--pdv-tx,#F5F3EF)]">{line.name}</p>
                 <p className="text-sm text-white/40">
                   {formatCurrency(line.priceOverride ?? line.price)} {line.soldByWeight ? "/kg" : "un."}
                 </p>
                 {!line.quick && line.quantity > line.stock && (
                   <div className="mt-1 flex flex-wrap items-center gap-2">
-                    <p className="inline-flex items-center gap-1 rounded-full bg-[#FF5C68]/10 px-2 py-0.5 text-xs font-medium text-[#FF5C68]">
+                    <p className="inline-flex items-center gap-1 rounded-full bg-[var(--pdv-bad,#FF5C68)]/10 px-2 py-0.5 text-xs font-medium text-[var(--pdv-bad,#FF5C68)]">
                       <IconWarning className="h-3 w-3" />
                       Só tem {line.soldByWeight ? line.stock.toFixed(3) : line.stock} em estoque
                     </p>
@@ -2168,7 +2174,7 @@ export default function Pdv() {
                       <button
                         type="button"
                         onClick={() => openStockAdd(line)}
-                        className="text-xs font-semibold text-[#F0BB5E] underline underline-offset-2 transition hover:brightness-110"
+                        className="text-xs font-semibold text-[var(--pdv-warn,#F0BB5E)] underline underline-offset-2 transition hover:brightness-110"
                       >
                         Adicionar ao estoque
                       </button>
@@ -2176,7 +2182,7 @@ export default function Pdv() {
                   </div>
                 )}
                 {!line.quick && line.quantity <= line.stock && line.quantity === line.stock && (
-                  <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-[#F0BB5E]/10 px-2 py-0.5 text-xs font-medium text-[#F0BB5E]">
+                  <p className="mt-1 inline-flex items-center gap-1 rounded-full bg-[var(--pdv-warn,#F0BB5E)]/10 px-2 py-0.5 text-xs font-medium text-[var(--pdv-warn,#F0BB5E)]">
                     <IconWarning className="h-3 w-3" />
                     Vai zerar o estoque
                   </p>
@@ -2205,11 +2211,11 @@ export default function Pdv() {
                       onKeyDown={(e) => {
                         if (e.key === "Enter") e.currentTarget.blur();
                       }}
-                      className="w-16 rounded-md border border-transparent bg-transparent text-center text-sm font-semibold tabular-nums text-[#F5F3EF] focus:border-white/20 focus:bg-white/[0.06] focus:outline-none"
+                      className="w-16 rounded-md border border-transparent bg-transparent text-center text-sm font-semibold tabular-nums text-[var(--pdv-tx,#F5F3EF)] focus:border-white/20 focus:bg-white/[0.06] focus:outline-none"
                       aria-label="Peso em kg"
                     />
                   ) : (
-                    <span className="w-16 text-center text-sm font-semibold tabular-nums text-[#F5F3EF]">
+                    <span className="w-16 text-center text-sm font-semibold tabular-nums text-[var(--pdv-tx,#F5F3EF)]">
                       {formatQty(line)}
                     </span>
                   )}
@@ -2221,7 +2227,7 @@ export default function Pdv() {
                     +
                   </button>
                 </div>
-                <p className="w-20 shrink-0 text-right font-semibold tabular-nums text-[#F5F3EF]">
+                <p className="w-20 shrink-0 text-right font-semibold tabular-nums text-[var(--pdv-tx,#F5F3EF)]">
                   {formatCurrency(pdvLineTotal(line, line.quantity, paymentMethod, splitMode))}
                 </p>
                 <div className="flex shrink-0 items-center">
@@ -2229,8 +2235,8 @@ export default function Pdv() {
                     onClick={() => openPriceEditor(line)}
                     aria-label="Alterar preço do item"
                     title="Alterar preço"
-                    className={`rounded-lg p-1.5 transition hover:bg-[#F0BB5E]/10 hover:text-[#F0BB5E] ${
-                      editingPriceId === line.productId ? "text-[#F0BB5E]" : "text-white/30"
+                    className={`rounded-lg p-1.5 transition hover:bg-[var(--pdv-warn,#F0BB5E)]/10 hover:text-[var(--pdv-warn,#F0BB5E)] ${
+                      editingPriceId === line.productId ? "text-[var(--pdv-warn,#F0BB5E)]" : "text-white/30"
                     }`}
                   >
                     <IconPencil className="h-4 w-4" />
@@ -2238,7 +2244,7 @@ export default function Pdv() {
                   <button
                     onClick={() => removeLine(line.productId)}
                     aria-label="Remover item"
-                    className="rounded-lg p-1.5 text-white/30 transition hover:bg-[#FF5C68]/10 hover:text-[#FF5C68]"
+                    className="rounded-lg p-1.5 text-white/30 transition hover:bg-[var(--pdv-bad,#FF5C68)]/10 hover:text-[var(--pdv-bad,#FF5C68)]"
                   >
                     <IconTrash className="h-4 w-4" />
                   </button>
@@ -2270,7 +2276,7 @@ export default function Pdv() {
                       focusSearch();
                     }
                   }}
-                  className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-[#F5F3EF] focus:border-[#F0BB5E]/50 focus:outline-none"
+                  className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-center text-sm font-semibold tabular-nums text-[var(--pdv-tx,#F5F3EF)] focus:border-[var(--pdv-warn,#F0BB5E)]/50 focus:outline-none"
                 />
                 {needsPin && (
                   <input
@@ -2293,14 +2299,14 @@ export default function Pdv() {
                     }}
                     placeholder="Senha"
                     aria-label="Senha de configuração"
-                    className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-center text-sm font-semibold tracking-widest text-[#F5F3EF] placeholder:tracking-normal placeholder:text-white/25 focus:border-[#F0BB5E]/50 focus:outline-none"
+                    className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-center text-sm font-semibold tracking-widest text-[var(--pdv-tx,#F5F3EF)] placeholder:tracking-normal placeholder:text-white/25 focus:border-[var(--pdv-warn,#F0BB5E)]/50 focus:outline-none"
                   />
                 )}
                 <button
                   type="button"
                   onClick={() => confirmStockAdd(line)}
                   disabled={stockAddSaving}
-                  className="rounded-lg bg-[#F0BB5E] px-3 py-1.5 text-sm font-semibold text-black transition hover:brightness-110 disabled:opacity-60"
+                  className="rounded-lg bg-[var(--pdv-fin,#F0BB5E)] px-3 py-1.5 text-sm font-semibold text-[var(--pdv-fin-tx,#000)] transition hover:brightness-110 disabled:opacity-60"
                 >
                   {stockAddSaving ? "Salvando…" : "Adicionar"}
                 </button>
@@ -2314,7 +2320,7 @@ export default function Pdv() {
                 >
                   Cancelar
                 </button>
-                {stockAddError && <p className="w-full text-xs text-[#FF5C68]">{stockAddError}</p>}
+                {stockAddError && <p className="w-full text-xs text-[var(--pdv-bad,#FF5C68)]">{stockAddError}</p>}
               </div>
             )}
             {editingPriceId === line.productId && (
@@ -2323,7 +2329,7 @@ export default function Pdv() {
                   <label className="text-sm text-white/55" htmlFor={`price-${line.productId}`}>
                     Novo preço {line.soldByWeight ? "por kg" : "da unidade"}
                   </label>
-                  <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.04] px-2.5 focus-within:border-[#F0BB5E]/50">
+                  <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.04] px-2.5 focus-within:border-[var(--pdv-warn,#F0BB5E)]/50">
                     <span className="text-sm text-white/40">R$</span>
                     <input
                       id={`price-${line.productId}`}
@@ -2342,7 +2348,7 @@ export default function Pdv() {
                           focusSearch();
                         }
                       }}
-                      className="w-24 bg-transparent px-2 py-1.5 text-sm font-semibold tabular-nums text-[#F5F3EF] focus:outline-none"
+                      className="w-24 bg-transparent px-2 py-1.5 text-sm font-semibold tabular-nums text-[var(--pdv-tx,#F5F3EF)] focus:outline-none"
                     />
                   </div>
                 </div>
@@ -2355,7 +2361,7 @@ export default function Pdv() {
                         name={`scope-${line.productId}`}
                         checked={priceScope === "once"}
                         onChange={() => setPriceScope("once")}
-                        className="accent-[#F0BB5E]"
+                        className="accent-[var(--pdv-fin,#F0BB5E)]"
                       />
                       Só nessa venda
                     </label>
@@ -2365,7 +2371,7 @@ export default function Pdv() {
                         name={`scope-${line.productId}`}
                         checked={priceScope === "always"}
                         onChange={() => setPriceScope("always")}
-                        className="accent-[#F0BB5E]"
+                        className="accent-[var(--pdv-fin,#F0BB5E)]"
                       />
                       Em todas as vendas (muda o cadastro)
                     </label>
@@ -2377,7 +2383,7 @@ export default function Pdv() {
                     <label className="text-sm text-white/55" htmlFor={`cost-${line.productId}`}>
                       Novo custo (opcional)
                     </label>
-                    <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.04] px-2.5 focus-within:border-[#F0BB5E]/50">
+                    <div className="flex items-center rounded-lg border border-white/10 bg-white/[0.04] px-2.5 focus-within:border-[var(--pdv-warn,#F0BB5E)]/50">
                       <span className="text-sm text-white/40">R$</span>
                       <input
                         id={`cost-${line.productId}`}
@@ -2391,7 +2397,7 @@ export default function Pdv() {
                             confirmPriceDraft(line);
                           }
                         }}
-                        className="w-24 bg-transparent px-2 py-1.5 text-sm font-semibold tabular-nums text-[#F5F3EF] focus:outline-none"
+                        className="w-24 bg-transparent px-2 py-1.5 text-sm font-semibold tabular-nums text-[var(--pdv-tx,#F5F3EF)] focus:outline-none"
                       />
                     </div>
                     {needsPin && (
@@ -2412,19 +2418,19 @@ export default function Pdv() {
                         }}
                         placeholder="Senha"
                         aria-label="Senha de configuração"
-                        className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-center text-sm font-semibold tracking-widest text-[#F5F3EF] placeholder:tracking-normal placeholder:text-white/25 focus:border-[#F0BB5E]/50 focus:outline-none"
+                        className="w-24 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-center text-sm font-semibold tracking-widest text-[var(--pdv-tx,#F5F3EF)] placeholder:tracking-normal placeholder:text-white/25 focus:border-[var(--pdv-warn,#F0BB5E)]/50 focus:outline-none"
                       />
                     )}
                   </div>
                 )}
 
-                {priceError && <p className="text-xs text-[#FF5C68]">{priceError}</p>}
+                {priceError && <p className="text-xs text-[var(--pdv-bad,#FF5C68)]">{priceError}</p>}
 
                 <div className="flex items-center gap-2">
                   <button
                     onClick={() => confirmPriceDraft(line)}
                     disabled={priceSaving}
-                    className="rounded-lg bg-[#F0BB5E] px-3 py-1.5 text-sm font-semibold text-black transition hover:brightness-110 disabled:opacity-60"
+                    className="rounded-lg bg-[var(--pdv-fin,#F0BB5E)] px-3 py-1.5 text-sm font-semibold text-[var(--pdv-fin-tx,#000)] transition hover:brightness-110 disabled:opacity-60"
                   >
                     {priceSaving ? "Salvando…" : "Aplicar"}
                   </button>
@@ -2465,18 +2471,18 @@ export default function Pdv() {
                   </span>
                   <div className="flex shrink-0 items-center gap-2">
                     <span
-                      className={`font-medium tabular-nums ${sale.status === "cancelado" ? "text-white/30 line-through" : "text-[#F5F3EF]"}`}
+                      className={`font-medium tabular-nums ${sale.status === "cancelado" ? "text-white/30 line-through" : "text-[var(--pdv-tx,#F5F3EF)]"}`}
                     >
                       {formatCurrency(sale.total)}
                     </span>
                     {sale.status === "cancelado" ? (
-                      <span className="text-xs text-[#FF5C68]">estornada</span>
+                      <span className="text-xs text-[var(--pdv-bad,#FF5C68)]">estornada</span>
                     ) : (
                       canVoidSales && (
                         <button
                           onClick={() => voidSale(sale)}
                           disabled={voidingSaleId === sale.id}
-                          className="text-xs font-medium text-[#FF5C68] hover:underline disabled:opacity-50"
+                          className="text-xs font-medium text-[var(--pdv-bad,#FF5C68)] hover:underline disabled:opacity-50"
                         >
                           {voidingSaleId === sale.id ? "Estornando…" : "Estornar"}
                         </button>
@@ -2495,8 +2501,8 @@ export default function Pdv() {
           <div
             className={`mb-4 rounded-xl border p-3.5 text-sm ${
               success.offline
-                ? "border-[#F0BB5E]/25 bg-[#F0BB5E]/10 text-[#F0BB5E]"
-                : "border-[#34E88C]/25 bg-[#34E88C]/10 text-[#34E88C]"
+                ? "border-[var(--pdv-warn,#F0BB5E)]/25 bg-[var(--pdv-warn,#F0BB5E)]/10 text-[var(--pdv-warn,#F0BB5E)]"
+                : "border-[var(--pdv-ok,#34E88C)]/25 bg-[var(--pdv-ok,#34E88C)]/10 text-[var(--pdv-ok,#34E88C)]"
             }`}
           >
             <p className="flex items-center gap-1.5 font-semibold">
@@ -2535,17 +2541,17 @@ export default function Pdv() {
             <select
               value={discountType}
               onChange={(e) => setDiscountType(e.target.value as "valor" | "percentual")}
-              className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-sm text-[#F5F3EF]"
+              className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-1.5 text-sm text-[var(--pdv-tx,#F5F3EF)]"
             >
-              <option value="valor" className="bg-[#141414]">R$</option>
-              <option value="percentual" className="bg-[#141414]">%</option>
+              <option value="valor" className="bg-[var(--pdv-pop,#141414)]">R$</option>
+              <option value="percentual" className="bg-[var(--pdv-pop,#141414)]">%</option>
             </select>
             <input
               value={discountValue}
               onChange={(e) => setDiscountValue(e.target.value)}
               placeholder="0"
               inputMode="decimal"
-              className="w-20 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[#F5F3EF] placeholder:text-white/25"
+              className="w-20 rounded-lg border border-white/10 bg-white/[0.04] px-2.5 py-1.5 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
             />
           </div>
         </div>
@@ -2560,11 +2566,11 @@ export default function Pdv() {
           <p
             className="my-0.5 text-4xl font-black tabular-nums tracking-tight"
             style={{
-              backgroundImage: "linear-gradient(180deg, #EFFFF6 0%, #34E88C 130%)",
+              backgroundImage: "linear-gradient(180deg, #EFFFF6 0%, var(--pdv-ok,#34E88C) 130%)",
               WebkitBackgroundClip: "text",
               backgroundClip: "text",
               color: "transparent",
-              textShadow: "0 0 40px rgba(52,232,140,0.3)",
+              textShadow: "0 0 40px var(--pdv-glow-ok3,rgba(52,232,140,0.3))",
             }}
           >
             {formatCurrency(total)}
@@ -2596,17 +2602,34 @@ export default function Pdv() {
             <div className="grid grid-cols-2 gap-2">
               {PAYMENT_OPTIONS.map(([value, label, Icon]) => {
                 const selected = paymentMethod === value;
+                // cor própria por forma de pagamento (Configurações → Cores do PDV); desligado = como sempre foi
+                const payColor = `var(--pdv-pay-${value === "dinheiro" ? "din" : value === "pix" ? "pix" : value === "cartao" ? "car" : "cre"})`;
                 return (
                   <button
                     key={value}
                     onClick={() => selectPayment(value)}
+                    style={
+                      payOwn && selected
+                        ? {
+                            borderColor: `color-mix(in srgb, ${payColor} 35%, transparent)`,
+                            backgroundColor: `color-mix(in srgb, ${payColor} 12%, transparent)`,
+                            color: payColor,
+                          }
+                        : undefined
+                    }
                     className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-sm font-medium transition ${
                       selected
                         ? "border-[var(--mm-accent)]/35 bg-[var(--mm-accent)]/12 text-[var(--mm-accent)]"
                         : "border-white/10 bg-white/[0.02] text-white/55 hover:border-white/20 hover:bg-white/[0.05]"
                     }`}
                   >
-                    <Icon className={`h-4 w-4 shrink-0 ${selected ? "text-[var(--mm-accent)]" : "text-white/30"}`} />
+                    {payOwn ? (
+                      <span style={{ color: payColor }} className="inline-flex shrink-0">
+                        <Icon className="h-4 w-4 shrink-0" />
+                      </span>
+                    ) : (
+                      <Icon className={`h-4 w-4 shrink-0 ${selected ? "text-[var(--mm-accent)]" : "text-white/30"}`} />
+                    )}
                     {label}
                   </button>
                 );
@@ -2619,25 +2642,25 @@ export default function Pdv() {
                   <select
                     value={row.method}
                     onChange={(e) => updateSplitRow(i, { method: e.target.value as PaymentMethod })}
-                    className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-2 text-sm text-[#F5F3EF]"
+                    className="rounded-lg border border-white/10 bg-white/[0.04] px-2 py-2 text-sm text-[var(--pdv-tx,#F5F3EF)]"
                   >
-                    <option value="dinheiro" className="bg-[#141414]">Dinheiro</option>
-                    <option value="pix" className="bg-[#141414]">Pix</option>
-                    <option value="cartao" className="bg-[#141414]">Cartão</option>
-                    <option value="fiado" className="bg-[#141414]">Crediário</option>
+                    <option value="dinheiro" className="bg-[var(--pdv-pop,#141414)]">Dinheiro</option>
+                    <option value="pix" className="bg-[var(--pdv-pop,#141414)]">Pix</option>
+                    <option value="cartao" className="bg-[var(--pdv-pop,#141414)]">Cartão</option>
+                    <option value="fiado" className="bg-[var(--pdv-pop,#141414)]">Crediário</option>
                   </select>
                   <input
                     value={row.amount}
                     onChange={(e) => updateSplitRow(i, { amount: e.target.value })}
                     placeholder="Valor (R$)"
                     inputMode="decimal"
-                    className="flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                    className="flex-1 rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                   />
                   {splitPayments.length > 2 && (
                     <button
                       onClick={() => removeSplitRow(i)}
                       aria-label="Remover forma de pagamento"
-                      className="rounded-lg p-1.5 text-white/30 transition hover:bg-[#FF5C68]/10 hover:text-[#FF5C68]"
+                      className="rounded-lg p-1.5 text-white/30 transition hover:bg-[var(--pdv-bad,#FF5C68)]/10 hover:text-[var(--pdv-bad,#FF5C68)]"
                     >
                       <IconX className="h-4 w-4" />
                     </button>
@@ -2655,10 +2678,10 @@ export default function Pdv() {
               <p
                 className={`flex items-center gap-1.5 text-sm font-semibold ${
                   Math.abs(splitDiff) < 0.005
-                    ? "text-[#34E88C]"
+                    ? "text-[var(--pdv-ok,#34E88C)]"
                     : splitDiff > 0
-                      ? "text-[#F0BB5E]"
-                      : "text-[#FF5C68]"
+                      ? "text-[var(--pdv-warn,#F0BB5E)]"
+                      : "text-[var(--pdv-bad,#FF5C68)]"
                 }`}
               >
                 {Math.abs(splitDiff) < 0.005 ? (
@@ -2701,9 +2724,9 @@ export default function Pdv() {
               onChange={(e) => setCashReceived(e.target.value)}
               placeholder="Valor recebido (R$)"
               inputMode="decimal"
-              className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[#F5F3EF] placeholder:text-white/25"
+              className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
             />
-            <p className={`text-sm font-semibold tabular-nums ${troco < 0 ? "text-[#FF5C68]" : "text-[#34E88C]"}`}>
+            <p className={`text-sm font-semibold tabular-nums ${troco < 0 ? "text-[var(--pdv-bad,#FF5C68)]" : "text-[var(--pdv-ok,#34E88C)]"}`}>
               Troco: {formatCurrency(Math.max(0, troco))}
               {troco < 0 && " (falta " + formatCurrency(-troco) + ")"}
             </p>
@@ -2725,8 +2748,8 @@ export default function Pdv() {
                       disabled={interLoading || pixQrLoading || pixAmount <= 0}
                       className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition disabled:opacity-60 ${
                         pixQrLabel === "Pix 1"
-                          ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
-                          : "border-white/10 bg-white/[0.03] text-white/60 hover:border-[#34E88C]/40 hover:text-[#34E88C]"
+                          ? "border-[var(--pdv-ok,#34E88C)]/50 bg-[var(--pdv-ok,#34E88C)]/10 text-[var(--pdv-ok,#34E88C)]"
+                          : "border-white/10 bg-white/[0.03] text-white/60 hover:border-[var(--pdv-ok,#34E88C)]/40 hover:text-[var(--pdv-ok,#34E88C)]"
                       }`}
                     >
                       {interLoading ? "Gerando…" : "Pix 1"}
@@ -2738,8 +2761,8 @@ export default function Pdv() {
                       disabled={pixQrLoading}
                       className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition disabled:opacity-60 ${
                         pixQrLabel === (store.pix_key_1_label || "Conta 1")
-                          ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
-                          : "border-white/10 bg-white/[0.03] text-white/60 hover:border-[#34E88C]/40 hover:text-[#34E88C]"
+                          ? "border-[var(--pdv-ok,#34E88C)]/50 bg-[var(--pdv-ok,#34E88C)]/10 text-[var(--pdv-ok,#34E88C)]"
+                          : "border-white/10 bg-white/[0.03] text-white/60 hover:border-[var(--pdv-ok,#34E88C)]/40 hover:text-[var(--pdv-ok,#34E88C)]"
                       }`}
                     >
                       {store.pix_key_1_label || "Conta 1"}
@@ -2751,8 +2774,8 @@ export default function Pdv() {
                       disabled={pixQrLoading}
                       className={`rounded-lg border px-3 py-1.5 text-sm font-medium transition disabled:opacity-60 ${
                         pixQrLabel === (mpOn ? "Pix 2" : store.pix_key_2_label || "Conta 2")
-                          ? "border-[#34E88C]/50 bg-[#34E88C]/10 text-[#34E88C]"
-                          : "border-white/10 bg-white/[0.03] text-white/60 hover:border-[#34E88C]/40 hover:text-[#34E88C]"
+                          ? "border-[var(--pdv-ok,#34E88C)]/50 bg-[var(--pdv-ok,#34E88C)]/10 text-[var(--pdv-ok,#34E88C)]"
+                          : "border-white/10 bg-white/[0.03] text-white/60 hover:border-[var(--pdv-ok,#34E88C)]/40 hover:text-[var(--pdv-ok,#34E88C)]"
                       }`}
                     >
                       {mpOn ? "Pix 2" : store.pix_key_2_label || "Conta 2"}
@@ -2807,10 +2830,10 @@ export default function Pdv() {
                 }}
                 placeholder="Buscar cliente já cadastrado no crediário"
                 autoComplete="off"
-                className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
               />
               {!creditCustomerId && creditMatches.length > 0 && (
-                <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-lg border border-white/10 bg-[#141414] shadow-2xl shadow-black/50">
+                <div className="absolute z-10 mt-1 w-full overflow-hidden rounded-lg border border-white/10 bg-[var(--pdv-pop,#141414)] shadow-2xl shadow-black/50">
                   {creditMatches.map((c) => (
                     <button
                       key={c.id}
@@ -2818,7 +2841,7 @@ export default function Pdv() {
                       onClick={() => selectCreditCustomer(c)}
                       className="flex w-full items-center justify-between px-3 py-2 text-left text-sm hover:bg-white/[0.06]"
                     >
-                      <span className="text-[#F5F3EF]">{c.name}</span>
+                      <span className="text-[var(--pdv-tx,#F5F3EF)]">{c.name}</span>
                       <span className="text-white/40">{c.phone}</span>
                     </button>
                   ))}
@@ -2828,12 +2851,12 @@ export default function Pdv() {
 
             {creditCustomerId ? (
               <>
-                <p className="flex items-center gap-1.5 rounded-lg bg-[#34E88C]/10 px-3 py-2 text-sm text-[#34E88C]">
+                <p className="flex items-center gap-1.5 rounded-lg bg-[var(--pdv-ok,#34E88C)]/10 px-3 py-2 text-sm text-[var(--pdv-ok,#34E88C)]">
                   <IconCheck className="h-4 w-4 shrink-0" />
                   Cliente encontrado: {customerName} · {customerPhone}
                 </p>
                 {creditWarning && (
-                  <p className="flex items-center gap-1.5 rounded-lg bg-[#F0BB5E]/10 px-3 py-2 text-sm text-[#F0BB5E]">
+                  <p className="flex items-center gap-1.5 rounded-lg bg-[var(--pdv-warn,#F0BB5E)]/10 px-3 py-2 text-sm text-[var(--pdv-warn,#F0BB5E)]">
                     <IconWarning className="h-4 w-4 shrink-0" />
                     Esse cliente já está atrasado no fiado há {creditWarning.daysLate} dias
                     {creditWarning.blocked ? " e está bloqueado na vitrine" : ""} — decida se vende fiado de novo.
@@ -2849,14 +2872,14 @@ export default function Pdv() {
                   value={customerName}
                   onChange={(e) => setCustomerName(e.target.value)}
                   placeholder="Nome do cliente"
-                  className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                  className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                 />
                 <div className="flex gap-2">
                   <input
                     value={customerPhone}
                     onChange={(e) => setCustomerPhone(e.target.value)}
                     placeholder="WhatsApp do cliente (obrigatório pra cliente novo)"
-                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[#F5F3EF] placeholder:text-white/25"
+                    className="w-full rounded-lg border border-white/10 bg-white/[0.04] px-3 py-2 text-sm text-[var(--pdv-tx,#F5F3EF)] placeholder:text-white/25"
                   />
                   <button
                     type="button"
@@ -2880,7 +2903,7 @@ export default function Pdv() {
         )}
 
         {breadFiadoBlocked && (
-          <div className="mt-3 rounded-lg bg-[#FF5C68]/10 px-3 py-2 text-sm text-[#FF5C68]">
+          <div className="mt-3 rounded-lg bg-[var(--pdv-bad,#FF5C68)]/10 px-3 py-2 text-sm text-[var(--pdv-bad,#FF5C68)]">
             <p className="flex items-start gap-1.5 font-medium">
               <IconWarning className="mt-0.5 h-4 w-4 shrink-0" />
               <span>
@@ -2894,7 +2917,7 @@ export default function Pdv() {
               <button
                 type="button"
                 onClick={applyBreadSplit}
-                className="mt-2 rounded-md border border-[#FF5C68]/40 px-2.5 py-1 text-xs font-semibold transition hover:bg-[#FF5C68]/10"
+                className="mt-2 rounded-md border border-[var(--pdv-bad,#FF5C68)]/40 px-2.5 py-1 text-xs font-semibold transition hover:bg-[var(--pdv-bad,#FF5C68)]/10"
               >
                 Pagar {formatCurrency(breadTotal)} dos pães agora e {formatCurrency(fiadoMax)} no crediário
               </button>
@@ -2903,7 +2926,7 @@ export default function Pdv() {
         )}
 
         {error && (
-          <p className="mt-3 flex items-center gap-1.5 text-sm text-[#FF5C68]">
+          <p className="mt-3 flex items-center gap-1.5 text-sm text-[var(--pdv-bad,#FF5C68)]">
             <IconWarning className="h-4 w-4 shrink-0" />
             {error}
           </p>
@@ -2912,7 +2935,7 @@ export default function Pdv() {
         <button
           onClick={handleFinalize}
           disabled={!canFinalize}
-          className="mt-4 w-full rounded-xl bg-[#F0BB5E] px-4 py-3.5 text-base font-bold text-[#241705] shadow-[0_0_30px_rgba(240,187,94,0.25)] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-30 disabled:shadow-none disabled:hover:brightness-100"
+          className="mt-4 w-full rounded-xl bg-[var(--pdv-fin,#F0BB5E)] px-4 py-3.5 text-base font-bold text-[var(--pdv-fin-tx,#241705)] shadow-[0_0_30px_var(--pdv-fin-glow,rgba(240,187,94,0.25))] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-30 disabled:shadow-none disabled:hover:brightness-100"
         >
           {saving ? "Registrando…" : "Finalizar venda"}
         </button>

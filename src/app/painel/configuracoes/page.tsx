@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store-context";
 import { buildReceiptHtml, printHtml } from "@/lib/receipt";
 import { deleteMyAccount } from "./actions";
 import PhotoField from "@/components/PhotoField";
+import PdvThemeEditor from "./PdvThemeEditor";
 
 const WEEKDAYS = [
   { value: 0, label: "Dom" },
@@ -1092,6 +1093,8 @@ export default function Configuracoes() {
           {idleMsg && <span className={`text-sm ${idleMsg.ok ? "text-green-600" : "text-red-600"}`}>{idleMsg.text}</span>}
         </div>
       </form>
+
+      <PdvThemeEditor />
 
       <form
         onSubmit={handleSaveHours}
