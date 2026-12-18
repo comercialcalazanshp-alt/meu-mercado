@@ -1591,7 +1591,7 @@ export default function Pdv() {
     // Pix 2 (QR manual): quem confirma o pagamento é o caixa, ao finalizar — mostra a mesma animação do Pix 1.
     // (No Pix 1 a animação já apareceu quando o pagamento foi confirmado.)
     const manualPix = interCharge ? 0 : splitMode ? pixAmount : paymentMethod === "pix" ? saleTotal : 0;
-    if (manualPix > 0 && store.pdv_pix_animation_enabled !== false) setPixCelebrate({ amount: manualPix, key: `manual-${Date.now()}` });
+    if (manualPix > 0 && store.pdv_pix_animation_enabled !== false) setPixCelebrate({ amount: manualPix, key: `manual-${nowMs()}` });
     setCart([]);
     setPaymentMethod("dinheiro");
     setCashReceived("");
@@ -1726,11 +1726,9 @@ export default function Pdv() {
           !!interCharge ||
           !!pixQrImage ||
           saving ||
-          !!success ||
           quickAddOpen ||
           showShortcuts ||
-          contagemOpen ||
-          search.trim() !== ""
+          contagemOpen
         }
         name={store.name}
         brandColor={store.brand_color}
