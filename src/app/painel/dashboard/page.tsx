@@ -51,7 +51,7 @@ type Profit = { revenue: number; cogs: number; missing_cost: boolean; expenses: 
 
 type Expense = { id: string; description: string; category: string; amount: number; expense_date: string };
 
-type CreditPayment = { amount: number; created_at: string };
+type CreditPayment = { amount: number; created_at: string; credit_customers: { name: string | null } | null };
 type CreditDiscount = { amount: number; created_at: string };
 
 const CYCLE_MONTHS: Record<Partnership["billing_cycle"], number> = {
@@ -756,7 +756,7 @@ export default function Dashboard() {
         // sempre menor que a realidade pra quem tá recebendo fiado atrasado.
         supabase
           .from("credit_transactions")
-          .select("amount, created_at, credit_customers!inner(store_id)")
+          .select("amount, created_at, credit_customers!inner(store_id, name)")
           .eq("credit_customers.store_id", store.id)
           .eq("type", "pagamento")
           .gte("created_at", since.toISOString())
@@ -824,7 +824,7 @@ export default function Dashboard() {
       }
       if (!profitRes.error && profitRes.data?.length) setProfit(profitRes.data[0]);
       if (!prevProfitRes.error && prevProfitRes.data?.length) setPrevProfit(prevProfitRes.data[0]);
-      setCreditPayments((creditPaymentsRes.data ?? []) as CreditPayment[]);
+      setCreditPayments((creditPaymentsRes.data ?? []) as unknown as CreditPayment[]);
       setPixCharges(((pixChargesRes.data ?? []) as { paid_amount: number | null; paid_at: string | null }[]).map((c) => ({ paid_amount: Number(c.paid_amount ?? 0), paid_at: c.paid_at ?? "" })));
       setFeePixPercent(Number(feeRes.data?.fee_pix_percent ?? 0));
       {
@@ -1168,7 +1168,7 @@ export default function Dashboard() {
           </div>
         ) : (
           <>
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-5">
               <KpiCard
                 label="Faturamento"
                 value={formatCurrency(faturamentoTotal)}
@@ -1204,6 +1204,15 @@ export default function Dashboard() {
                 spark={chartSpark}
                 hex={lucroLiquido >= 0 ? COLOR_HEX.afil : COLOR_HEX.negative}
                 delay={240}
+              />
+              <KpiCard
+                label="Débitos recebidos"
+                value={formatCurrency(creditPaymentsInPeriod)}
+                delta={null}
+                ctx={`${creditPayments.length} ${creditPayments.length === 1 ? "pagamento" : "pagamentos"}`}
+                spark={[...creditPayments].sort((a, b) => a.created_at.localeCompare(b.created_at)).map((p) => Number(p.amount))}
+                hex={COLOR_HEX.positive}
+                delay={320}
               />
             </div>
             <p className="mt-2 text-[11.5px] text-white/25">
@@ -1309,6 +1318,46 @@ export default function Dashboard() {
                   </div>
                 </div>
               </div>
+            </Card>
+
+            {/* dinheiro que voltou de venda a prazo — não soma no faturamento (a venda já foi contada) */}
+            <Card className="mt-4" delay={350}>
+              <div className="flex flex-wrap items-end justify-between gap-2">
+                <div>
+                  <h2 className="text-[13px] font-bold">Débitos recebidos</h2>
+                  <p className="text-[11.5px] text-white/30">
+                    Pagamentos que clientes fizeram de dívida no período. Não entram no faturamento (a venda já foi contada quando aconteceu).
+                  </p>
+                </div>
+                <div className="text-right">
+                  <p className="text-xl font-bold tabular-nums" style={{ color: COLOR_HEX.positive }}>
+                    {formatCurrency(creditPaymentsInPeriod)}
+                  </p>
+                  <p className="text-[11.5px] text-white/30">
+                    {creditPayments.length} {creditPayments.length === 1 ? "pagamento" : "pagamentos"}
+                  </p>
+                </div>
+              </div>
+              {creditPayments.length === 0 ? (
+                <p className="mt-3 text-sm text-white/35">Nenhum débito recebido nesse período.</p>
+              ) : (
+                <div className="mt-3 max-h-72 overflow-y-auto">
+                  {[...creditPayments]
+                    .sort((a, b) => b.created_at.localeCompare(a.created_at))
+                    .map((p, i) => (
+                      <div key={`${p.created_at}-${i}`} className="flex items-center justify-between gap-3 border-b border-white/[0.06] py-2 text-sm last:border-b-0">
+                        <div className="min-w-0">
+                          <p className="truncate text-white/70">{p.credit_customers?.name || "Cliente"}</p>
+                          <p className="text-xs text-white/30">
+                            {new Date(p.created_at).toLocaleDateString("pt-BR", { day: "2-digit", month: "2-digit" })} às{" "}
+                            {new Date(p.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+                          </p>
+                        </div>
+                        <span className="shrink-0 font-bold tabular-nums">{formatCurrency(Number(p.amount))}</span>
+                      </div>
+                    ))}
+                </div>
+              )}
             </Card>
 
             {/* gráfico consolidado */}
