@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type FormEvent, type KeyboardEvent } from "react";
 import QRCode from "qrcode";
 import { getSupabase } from "@/lib/supabase";
 import { useStore } from "@/lib/store-context";
@@ -9,6 +9,7 @@ import { buildPixBRCode } from "@/lib/pix-brcode";
 import PdvIdleScreen from "./IdleScreen";
 import PixPaidCelebration from "./PixPaidCelebration";
 import { sanitizeTheme, themeStyle } from "@/lib/pdv-theme";
+import { resolveLayout, type PdvAction } from "@/lib/pdv-layout";
 import { daysOverdue } from "@/lib/credit";
 import { buildProductIndex, searchProducts, normalizeSearch } from "@/lib/product-search";
 import {
@@ -106,18 +107,18 @@ type PaymentMethod = "dinheiro" | "pix" | "cartao" | "fiado";
 
 const CASH_BUTTONS = [5, 10, 20, 50, 100, 200];
 
-const SHORTCUTS: [string, string][] = [
-  ["F1", "Mostrar esses atalhos"],
-  ["F2", "Focar na busca / código de barras"],
-  ["F3", "Forma de pagamento: Dinheiro"],
-  ["F4", "Forma de pagamento: Pix"],
-  ["F5", "Forma de pagamento: Cartão"],
-  ["F6", "Forma de pagamento: Crediário"],
-  ["F7", "Finalizar venda"],
-  ["F8", "Cancelar venda / limpar carrinho"],
-  ["F9", "Buscar cliente do crediário"],
-  ["F10", "Dividir pagamento (ligar/desligar)"],
-  ["Insert", "Cadastrar produto rápido"],
+const shortcutList = (k: Record<PdvAction, string>): [string, string][] => [
+  [k.help, "Mostrar esses atalhos"],
+  [k.search, "Focar na busca / código de barras"],
+  [k.din, "Forma de pagamento: Dinheiro"],
+  [k.pix, "Forma de pagamento: Pix"],
+  [k.car, "Forma de pagamento: Cartão"],
+  [k.cre, "Forma de pagamento: Crediário"],
+  [k.finish, "Finalizar venda"],
+  [k.cancel, "Cancelar venda / limpar carrinho"],
+  [k.client, "Buscar cliente do crediário"],
+  [k.split, "Dividir pagamento (ligar/desligar)"],
+  [k.quick, "Cadastrar produto rápido"],
 ];
 
 function formatCurrency(value: number) {
@@ -328,6 +329,15 @@ export default function Pdv() {
   const pdvTheme = useMemo(() => (store.pdv_theme_enabled ? sanitizeTheme(store.pdv_theme) : null), [store.pdv_theme, store.pdv_theme_enabled]);
   const pdvThemeStyle = useMemo(() => (pdvTheme ? themeStyle(pdvTheme, store.accent_color) : undefined), [pdvTheme, store.accent_color]);
   const payOwn = pdvTheme?.payOwn === true;
+  // Posição dos blocos, atalhos e tamanho geral (Configurações → Personalizar o PDV). Sem personalização = como sempre foi.
+  const layout = useMemo(() => resolveLayout(pdvTheme ?? {}), [pdvTheme]);
+  const keys = layout.keys;
+  // ordem/esconder dos blocos: só mexe no estilo quando o dono personalizou
+  function blk(side: "l" | "r", id: string): CSSProperties | undefined {
+    if (!layout.customOrder) return undefined;
+    const idx = (side === "l" ? layout.left : layout.right).indexOf(id);
+    return { order: idx + 1, ...(layout.hidden.has(id) ? { display: "none" } : {}) };
+  }
   const [products, setProducts] = useState<Product[]>([]);
   const [loadingProducts, setLoadingProducts] = useState(true);
   const [kits, setKits] = useState<KitOption[]>([]);
@@ -1655,49 +1665,58 @@ export default function Pdv() {
 
   useEffect(() => {
     function handleKeyDown(e: globalThis.KeyboardEvent) {
-      if (!e.key.startsWith("F") && e.key !== "Insert") return;
-      switch (e.key) {
-        case "F1":
+      // F1–F12, Insert ou Alt+letra/número — as teclas vêm de Configurações → Personalizar o PDV
+      let combo: string | null = null;
+      if (/^F([1-9]|1[0-2])$/.test(e.key) || e.key === "Insert") combo = e.key;
+      else if (e.altKey && !e.ctrlKey && !e.metaKey) {
+        if (/^Key[A-Z]$/.test(e.code)) combo = `Alt+${e.code.slice(3)}`;
+        else if (/^Digit[0-9]$/.test(e.code)) combo = `Alt+${e.code.slice(5)}`;
+      }
+      if (!combo) return;
+      const action = (Object.keys(keys) as PdvAction[]).find((a) => keys[a].toUpperCase() === combo!.toUpperCase());
+      if (!action) return;
+      switch (action) {
+        case "help":
           e.preventDefault();
           setShowShortcuts((prev) => !prev);
           break;
-        case "F2":
+        case "search":
           e.preventDefault();
           focusSearch();
           break;
-        case "F3":
+        case "din":
           e.preventDefault();
           selectPayment("dinheiro");
           break;
-        case "F4":
+        case "pix":
           e.preventDefault();
           selectPayment("pix");
           break;
-        case "F5":
+        case "car":
           e.preventDefault();
           selectPayment("cartao");
           break;
-        case "F6":
+        case "cre":
           e.preventDefault();
           selectPayment("fiado");
           break;
-        case "F7":
+        case "finish":
           e.preventDefault();
           handleFinalize();
           break;
-        case "F8":
+        case "cancel":
           e.preventDefault();
           cancelSale();
           break;
-        case "F9":
+        case "client":
           e.preventDefault();
           focusCreditSearch();
           break;
-        case "F10":
+        case "split":
           e.preventDefault();
           toggleSplitMode();
           break;
-        case "Insert":
+        case "quick":
           e.preventDefault();
           openQuickAdd();
           break;
@@ -1708,7 +1727,7 @@ export default function Pdv() {
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cart, paymentMethod, cashReceivedValue, customerPhone, saving, total, creditCustomerId, splitMode, splitPayments, customerName, search]);
+  }, [cart, paymentMethod, cashReceivedValue, customerPhone, saving, total, creditCustomerId, splitMode, splitPayments, customerName, search, keys]);
 
   const PAYMENT_OPTIONS: [PaymentMethod, string, (p: { className?: string }) => React.JSX.Element][] = [
     ["dinheiro", "Dinheiro", IconBanknote],
@@ -1757,8 +1776,17 @@ export default function Pdv() {
         style={{ background: "radial-gradient(circle, var(--pdv-glow-warn,rgba(240,187,94,0.12)), transparent 65%)" }}
       />
 
-      <div className="relative grid grid-cols-1 gap-5 p-4 text-[var(--pdv-tx,#F5F3EF)] sm:p-6 lg:grid-cols-[1fr_400px]">
-      <div>
+      <div
+        className={`relative grid grid-cols-1 gap-5 p-4 text-[var(--pdv-tx,#F5F3EF)] sm:p-6 ${
+          layout.pos === "left" ? "lg:grid-cols-[var(--pdv-pw,400px)_1fr] lg:[&>*:first-child]:order-2" : "lg:grid-cols-[1fr_var(--pdv-pw,400px)]"
+        }`}
+        style={
+          pdvTheme
+            ? ({ ...(layout.zoom !== 100 ? { zoom: layout.zoom / 100 } : {}), ...(pdvTheme.pw ? { "--pdv-pw": `${pdvTheme.pw}px` } : {}) } as CSSProperties)
+            : undefined
+        }
+      >
+      <div className={layout.customOrder ? "flex flex-col" : undefined}>
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div>
             <h1 className="text-2xl font-extrabold tracking-tight text-[var(--pdv-tx,#F5F3EF)]">
@@ -1771,16 +1799,18 @@ export default function Pdv() {
           <div className="flex gap-2">
             <button
               onClick={() => setShowShortcuts((prev) => !prev)}
+              style={layout.hideTop.has("atalhos") ? { display: "none" } : undefined}
               className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.035] px-3 py-1.5 text-sm font-medium text-white/55 backdrop-blur-xl transition hover:bg-white/[0.06] hover:text-white/80"
             >
               <IconKeyboard className="h-4 w-4" />
               Atalhos
-              <kbd className="ml-0.5 rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-white/45">F1</kbd>
+              <kbd className="ml-0.5 rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-white/45">{keys.help}</kbd>
             </button>
             <button
               type="button"
               onClick={togglePaes}
               aria-pressed={paesMode}
+              style={layout.hideTop.has("paes") ? { display: "none" } : undefined}
               className={`inline-flex items-center gap-2 rounded-lg border px-3 py-1.5 text-sm font-medium backdrop-blur-xl transition ${
                 paesMode
                   ? "border-[var(--mm-accent)]/50 bg-[var(--mm-accent)]/15 text-[var(--mm-accent)]"
@@ -1792,7 +1822,7 @@ export default function Pdv() {
               </span>
               Pães
             </button>
-            {lastSale && lastSale.length > 0 && (
+            {!layout.hideTop.has("repetir") && lastSale && lastSale.length > 0 && (
               <button
                 onClick={repeatLastSale}
                 className="inline-flex items-center gap-1.5 rounded-lg border border-white/[0.09] bg-white/[0.035] px-3 py-1.5 text-sm font-medium text-white/55 backdrop-blur-xl transition hover:bg-white/[0.06] hover:text-white/80"
@@ -1807,9 +1837,9 @@ export default function Pdv() {
         {showShortcuts && (
           <div className="mt-3 rounded-2xl border border-white/[0.09] bg-white/[0.035] p-4 backdrop-blur-xl">
             <div className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-              {SHORTCUTS.map(([key, label]) => (
+              {shortcutList(keys).map(([key, label]) => (
                 <p key={key} className="flex items-center gap-2 text-white/50">
-                  <kbd className="w-9 shrink-0 rounded-md bg-white/10 py-1 text-center font-mono text-xs font-semibold text-white/70">
+                  <kbd className="min-w-9 shrink-0 rounded-md bg-white/10 px-1.5 py-1 text-center font-mono text-xs font-semibold text-white/70">
                     {key}
                   </kbd>
                   {label}
@@ -1962,7 +1992,7 @@ export default function Pdv() {
           </div>
         )}
 
-        <div className="relative mt-4">
+        <div className="relative mt-4" style={blk("l", "busca")}>
           <IconSearch className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-white/30" />
           <input
             ref={searchInputRef}
@@ -2051,7 +2081,7 @@ export default function Pdv() {
                       onClick={openQuickAdd}
                       className="mt-2 text-sm font-semibold text-[var(--mm-accent)] hover:underline"
                     >
-                      Cadastrar rápido <kbd className="ml-0.5 rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-white/45">Insert</kbd>
+                      Cadastrar rápido <kbd className="ml-0.5 rounded bg-white/10 px-1 py-0.5 font-mono text-[10px] text-white/45">{keys.quick}</kbd>
                     </button>
                   ) : (
                     <form onSubmit={handleQuickAdd} className="mt-2 flex flex-col gap-2">
@@ -2127,6 +2157,7 @@ export default function Pdv() {
           )}
         </div>
 
+        <div style={blk("l", "carrinho")}>
         {cart.length > 0 && (
           <div className="mt-3 flex items-center justify-between">
             <p className="text-xs font-bold uppercase tracking-wide text-white/30">
@@ -2449,9 +2480,10 @@ export default function Pdv() {
             </div>
           ))}
         </div>
+        </div>
 
         {recentSales.length > 0 && (
-          <details className="mt-6 overflow-hidden rounded-2xl border border-white/[0.09] bg-white/[0.035] backdrop-blur-xl">
+          <details style={blk("l", "vendas")} className="mt-6 overflow-hidden rounded-2xl border border-white/[0.09] bg-white/[0.035] backdrop-blur-xl">
             <summary className="cursor-pointer px-4 py-3 text-sm font-medium text-white/55">
               Vendas de hoje no balcão <span className="text-white/30">({recentSales.length})</span>
             </summary>
@@ -2496,7 +2528,7 @@ export default function Pdv() {
         )}
       </div>
 
-      <div className="h-fit rounded-2xl border border-white/[0.09] bg-white/[0.035] p-5 backdrop-blur-xl">
+      <div className={`h-fit rounded-2xl border border-white/[0.09] bg-white/[0.035] p-5 backdrop-blur-xl${layout.customOrder ? " flex flex-col" : ""}`}>
         {success && (
           <div
             className={`mb-4 rounded-xl border p-3.5 text-sm ${
@@ -2535,7 +2567,7 @@ export default function Pdv() {
           </div>
         )}
 
-        <div className="mb-3 flex items-center justify-between gap-2">
+        <div className="mb-3 flex items-center justify-between gap-2" style={blk("r", "desconto")}>
           <p className="text-sm font-medium text-white/55">Desconto</p>
           <div className="flex items-center gap-1.5">
             <select
@@ -2556,7 +2588,7 @@ export default function Pdv() {
           </div>
         </div>
 
-        <div className="rounded-2xl border border-white/[0.09] bg-white/[0.035] p-4 text-center backdrop-blur-xl">
+        <div className="rounded-2xl border border-white/[0.09] bg-white/[0.035] p-4 text-center backdrop-blur-xl" style={blk("r", "total")}>
           {discountAmount > 0 && (
             <p className="text-sm text-white/30 line-through">{formatCurrency(subtotal)}</p>
           )}
@@ -2577,6 +2609,7 @@ export default function Pdv() {
           </p>
         </div>
 
+        <div style={blk("r", "pagamento")}>
         <div className="mt-4">
           <div className="mb-2 flex items-center justify-between">
             <p className="text-sm font-medium text-white/55">Forma de pagamento</p>
@@ -2592,7 +2625,7 @@ export default function Pdv() {
                 </>
               ) : (
                 <>
-                  <IconSplit className="h-3.5 w-3.5" /> Dividir pagamento <kbd className="font-mono text-[10px]">F10</kbd>
+                  <IconSplit className="h-3.5 w-3.5" /> Dividir pagamento <kbd className="font-mono text-[10px]">{keys.split}</kbd>
                 </>
               )}
             </button>
@@ -2931,9 +2964,11 @@ export default function Pdv() {
             {error}
           </p>
         )}
+        </div>
 
         <button
           onClick={handleFinalize}
+          style={blk("r", "finalizar")}
           disabled={!canFinalize}
           className="mt-4 w-full rounded-xl bg-[var(--pdv-fin,#F0BB5E)] px-4 py-3.5 text-base font-bold text-[var(--pdv-fin-tx,#241705)] shadow-[0_0_30px_var(--pdv-fin-glow,rgba(240,187,94,0.25))] transition hover:brightness-105 disabled:cursor-not-allowed disabled:opacity-30 disabled:shadow-none disabled:hover:brightness-100"
         >

@@ -4,6 +4,7 @@ import { useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
 import { StoreContext, type Store } from "@/lib/store-context";
+import { sanitizeTheme, themeStyle } from "@/lib/pdv-theme";
 
 type OrderNotification = {
   id: string;
@@ -126,6 +127,14 @@ const NAV_ITEMS = [
 function accentStyle(store: Store | null): CSSProperties {
   const accent = store?.accent_color && /^#[0-9a-fA-F]{6}$/.test(store.accent_color) ? store.accent_color : "#5CACFF";
   return { "--mm-accent": accent } as CSSProperties;
+}
+
+// Moldura da tela do PDV (faixa de cima e fundo): segue as cores personalizadas
+// (Configurações → Cores do PDV) quando o liga/desliga está ligado; senão fica como sempre foi.
+function pdvPageStyle(store: Store | null): CSSProperties {
+  const base = accentStyle(store);
+  if (!store?.pdv_theme_enabled) return base;
+  return { ...base, ...themeStyle(sanitizeTheme(store.pdv_theme), store.accent_color) };
 }
 
 export default function PainelLayout({ children }: { children: ReactNode }) {
@@ -409,8 +418,8 @@ export default function PainelLayout({ children }: { children: ReactNode }) {
 
   if (isPdv) {
     return (
-      <div className="flex flex-1 flex-col bg-black" style={accentStyle(store)}>
-        <div className="flex items-center justify-between border-b border-white/[0.08] bg-black px-4 py-2">
+      <div className="flex flex-1 flex-col bg-[var(--pdv-bg,#000)]" style={pdvPageStyle(store)}>
+        <div className="flex items-center justify-between border-b border-white/[0.08] bg-[var(--pdv-bg,#000)] px-4 py-2">
           <a
             href={role === "caixa" ? "/painel/caixa" : "/painel"}
             className="text-sm font-medium text-white/50 hover:text-white/80"

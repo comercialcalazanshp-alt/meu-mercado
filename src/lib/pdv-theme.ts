@@ -1,8 +1,12 @@
 import type { CSSProperties } from "react";
+import { sanitizeLayout, layoutStyle, type PdvLayout } from "./pdv-layout";
 
 // Cores do PDV que o dono pode mudar (Configurações → Cores do PDV).
 // Só guardamos o que ele mudou: campo ausente = cor padrão de sempre.
-export type PdvTheme = {
+// Cores + (letra, tamanhos, posição e atalhos, em pdv-layout.ts): tudo no mesmo JSON da loja.
+export type PdvTheme = PdvColors & PdvLayout;
+
+export type PdvColors = {
   bg?: string; // fundo
   tx?: string; // texto
   ac?: string; // destaque e seleção (padrão: cor de destaque da loja)
@@ -81,7 +85,7 @@ export function sanitizeTheme(raw: unknown): PdvTheme {
     if (typeof v === "string" && HEX.test(v)) (out as Record<string, unknown>)[k] = v.toLowerCase();
   }
   if (o.payOwn === true) out.payOwn = true;
-  return out;
+  return { ...out, ...sanitizeLayout(o) };
 }
 
 function lum(hex: string) {
@@ -191,5 +195,6 @@ export function themeStyle(theme: PdvTheme, storeAccent: string): CSSProperties 
     vars["--pdv-pay-car"] = c.payCar;
     vars["--pdv-pay-cre"] = c.payCre;
   }
+  Object.assign(vars, layoutStyle(theme));
   return vars as CSSProperties;
 }
