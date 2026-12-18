@@ -7,6 +7,7 @@ import { useStore } from "@/lib/store-context";
 import { buildReceiptHtml, printHtml } from "@/lib/receipt";
 import { buildPixBRCode } from "@/lib/pix-brcode";
 import PdvIdleScreen from "./IdleScreen";
+import PixPaidCelebration from "./PixPaidCelebration";
 import { daysOverdue } from "@/lib/credit";
 import { buildProductIndex, searchProducts, normalizeSearch } from "@/lib/product-search";
 import {
@@ -408,6 +409,8 @@ export default function Pdv() {
     amount: number;
   } | null>(null);
   const [interLoading, setInterLoading] = useState(false);
+  // animação "Pix recebido" por cima da tela (Pix 1 confirmado, ou Pix 2 ao finalizar)
+  const [pixCelebrate, setPixCelebrate] = useState<{ amount: number; key: string } | null>(null);
   const interTxid = interCharge?.txid ?? null;
   const interPending = interCharge?.status === "pendente";
   const mpOn = !!(store.mp_pix_enabled && store.mp_token_set);
@@ -1163,6 +1166,9 @@ export default function Pdv() {
         });
         if (!res.ok) return; // falha passageira: tenta de novo no próximo ciclo
         const json = (await res.json()) as { status: "pendente" | "pago" | "cancelado" | "expirado"; paidAmount: number | null };
+        if (json.status === "pago" && store.pdv_pix_animation_enabled !== false) {
+          setPixCelebrate({ amount: json.paidAmount ?? 0, key: interTxid });
+        }
         setInterCharge((prev) =>
           prev && prev.txid === interTxid ? { ...prev, status: json.status, paidAmount: json.paidAmount } : prev,
         );
@@ -1173,7 +1179,7 @@ export default function Pdv() {
       }
     }, 3000);
     return () => clearInterval(timer);
-  }, [interTxid, interPending, store.id]);
+  }, [interTxid, interPending, store.id, store.pdv_pix_animation_enabled]);
 
   function cancelSale() {
     if (cart.length === 0) return;
@@ -1582,6 +1588,10 @@ export default function Pdv() {
       offline: wentOffline,
     });
     setLastSale(cart);
+    // Pix 2 (QR manual): quem confirma o pagamento é o caixa, ao finalizar — mostra a mesma animação do Pix 1.
+    // (No Pix 1 a animação já apareceu quando o pagamento foi confirmado.)
+    const manualPix = interCharge ? 0 : splitMode ? pixAmount : paymentMethod === "pix" ? saleTotal : 0;
+    if (manualPix > 0 && store.pdv_pix_animation_enabled !== false) setPixCelebrate({ amount: manualPix, key: `manual-${Date.now()}` });
     setCart([]);
     setPaymentMethod("dinheiro");
     setCashReceived("");
@@ -1703,6 +1713,9 @@ export default function Pdv() {
 
   return (
     <div className="relative overflow-hidden rounded-[22px] bg-black">
+      {pixCelebrate && pixCelebrate.amount > 0 && (
+        <PixPaidCelebration key={pixCelebrate.key} amount={pixCelebrate.amount} onDone={() => setPixCelebrate(null)} />
+      )}
       {/* Tela de descanso: só aparece com o caixa parado e livre — nunca por cima de venda, Pix esperando ou janela aberta */}
       <PdvIdleScreen
         enabled={store.pdv_idle_enabled !== false}
