@@ -6,6 +6,7 @@ import { getSupabase } from "@/lib/supabase";
 import { useStore } from "@/lib/store-context";
 import { buildReceiptHtml, printHtml } from "@/lib/receipt";
 import { buildPixBRCode } from "@/lib/pix-brcode";
+import PdvIdleScreen from "./IdleScreen";
 import { daysOverdue } from "@/lib/credit";
 import { buildProductIndex, searchProducts, normalizeSearch } from "@/lib/product-search";
 import {
@@ -1702,6 +1703,27 @@ export default function Pdv() {
 
   return (
     <div className="relative overflow-hidden rounded-[22px] bg-black">
+      {/* Tela de descanso: só aparece com o caixa parado e livre — nunca por cima de venda, Pix esperando ou janela aberta */}
+      <PdvIdleScreen
+        enabled={store.pdv_idle_enabled !== false}
+        minutes={store.pdv_idle_minutes ?? 1}
+        style={store.pdv_idle_style ?? "todos"}
+        blocked={
+          cart.length > 0 ||
+          !!interCharge ||
+          !!pixQrImage ||
+          saving ||
+          !!success ||
+          quickAddOpen ||
+          showShortcuts ||
+          contagemOpen ||
+          search.trim() !== ""
+        }
+        name={store.name}
+        brandColor={store.brand_color}
+        accentColor={store.accent_color}
+        onWake={focusSearch}
+      />
       <div
         aria-hidden
         className="pointer-events-none absolute left-1/2 -top-44 h-[520px] w-[520px] -translate-x-1/2 rounded-full opacity-50 blur-[90px]"

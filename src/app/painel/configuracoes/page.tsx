@@ -130,6 +130,12 @@ export default function Configuracoes() {
   const [mpToken, setMpToken] = useState("");
   const [mpMsg, setMpMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [mpBusy, setMpBusy] = useState<string | null>(null);
+  // Tela de descanso do PDV
+  const [idleEnabled, setIdleEnabled] = useState(true);
+  const [idleMinutes, setIdleMinutes] = useState("1");
+  const [idleStyle, setIdleStyle] = useState<"a" | "b" | "c" | "todos">("todos");
+  const [savingIdle, setSavingIdle] = useState(false);
+  const [idleMsg, setIdleMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
   const canDelete = confirmText.trim() === store.slug;
 
@@ -137,7 +143,7 @@ export default function Configuracoes() {
     getSupabase()
       .from("stores")
       .select(
-        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set, mp_pix_enabled, mp_token_set, mp_pix_auto_finalize",
+        "business_hours_enabled, opens_at, closes_at, open_days, manually_closed, hide_out_of_stock, brand_color, accent_color, cashback_percent, referral_bonus, loyalty_silver_threshold, loyalty_gold_threshold, credit_interest_percent, sales_goal, alert_low_stock_enabled, alert_stalled_order_enabled, alert_delivery_delay_enabled, alert_goal_reached_enabled, weekly_summary_enabled, complaint_notification_enabled, card_installment_interest_enabled, card_installment_interest_percent, fee_pix_percent, fee_card_percent, fee_boleto_fixed, bad_review_notification_enabled, pix_key_1, pix_key_1_label, pix_key_2, pix_key_2_label, pix_receiver_name, pix_city, settings_pin_set, mp_pix_enabled, mp_token_set, mp_pix_auto_finalize, pdv_idle_enabled, pdv_idle_minutes, pdv_idle_style",
       )
       .eq("id", store.id)
       .single()
@@ -178,6 +184,9 @@ export default function Configuracoes() {
         setMpEnabled(!!data.mp_pix_enabled);
         setMpTokenSet(!!data.mp_token_set);
         setMpAutoFinalize(data.mp_pix_auto_finalize !== false);
+        setIdleEnabled(data.pdv_idle_enabled !== false);
+        setIdleMinutes(String(data.pdv_idle_minutes ?? 1));
+        setIdleStyle((data.pdv_idle_style as "a" | "b" | "c" | "todos") ?? "todos");
         setPinSet(!!data.settings_pin_set);
         setPinChecking(false);
       });
@@ -292,6 +301,28 @@ export default function Configuracoes() {
         ? { ok: false, text: "Não deu pra salvar: " + saveError.message }
         : { ok: true, text: mpEnabled ? "Salvo. O botão do Mercado Pago já aparece no PDV (recarregue a tela do PDV)." : "Salvo. Pix automático desligado." },
     );
+  }
+
+  async function handleSaveIdle(e: FormEvent) {
+    e.preventDefault();
+    setIdleMsg(null);
+    const minutes = Math.round(Number(idleMinutes.replace(",", ".")));
+    if (!Number.isFinite(minutes) || minutes < 1 || minutes > 30) {
+      setIdleMsg({ ok: false, text: "Coloque um tempo entre 1 e 30 minutos." });
+      return;
+    }
+    setSavingIdle(true);
+    const { error: saveError } = await getSupabase()
+      .from("stores")
+      .update({ pdv_idle_enabled: idleEnabled, pdv_idle_minutes: minutes, pdv_idle_style: idleStyle })
+      .eq("id", store.id);
+    setSavingIdle(false);
+    if (saveError) {
+      setIdleMsg({ ok: false, text: "Não deu pra salvar: " + saveError.message });
+      return;
+    }
+    setIdleMinutes(String(minutes));
+    setIdleMsg({ ok: true, text: "Salvo. Recarregue a tela do PDV pra valer." });
   }
 
   async function handleRemoveMpToken() {
@@ -1003,6 +1034,57 @@ export default function Configuracoes() {
           )}
         </div>
         {mpMsg && <p className={`mt-2 text-sm ${mpMsg.ok ? "text-green-600" : "text-red-600"}`}>{mpMsg.text}</p>}
+      </form>
+
+      <form
+        onSubmit={handleSaveIdle}
+        className="mt-4 rounded-xl border border-slate-200 bg-white p-4 dark:border-slate-800 dark:bg-slate-900"
+      >
+        <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500 dark:text-slate-400">
+          ✨ Tela de descanso do PDV
+        </h2>
+        <p className="mt-1 text-xs text-slate-500 dark:text-slate-400">
+          Quando o caixa fica parado (sem mexer no mouse nem no teclado), aparece o nome do mercado com animações. Qualquer
+          toque ou tecla volta pro caixa. Ela nunca aparece com venda em andamento, Pix esperando pagamento ou janela aberta.
+        </p>
+        <label className="mt-3 flex items-center gap-2 text-sm text-slate-700 dark:text-slate-300">
+          <input type="checkbox" checked={idleEnabled} onChange={(e) => setIdleEnabled(e.target.checked)} />
+          Ligar a tela de descanso
+        </label>
+        <div className="mt-3 flex flex-wrap items-end gap-4">
+          <div>
+            <label className="block text-xs text-slate-500 dark:text-slate-400">Aparecer depois de (minutos parado)</label>
+            <input
+              value={idleMinutes}
+              onChange={(e) => setIdleMinutes(e.target.value)}
+              inputMode="numeric"
+              className="mt-1 w-24 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            />
+          </div>
+          <div>
+            <label className="block text-xs text-slate-500 dark:text-slate-400">Estilo</label>
+            <select
+              value={idleStyle}
+              onChange={(e) => setIdleStyle(e.target.value as "a" | "b" | "c" | "todos")}
+              className="mt-1 rounded-lg border border-slate-300 px-3 py-2 text-sm dark:border-slate-700 dark:bg-slate-800"
+            >
+              <option value="todos">Alternar entre os 3</option>
+              <option value="a">Rede de pontos</option>
+              <option value="b">Radar</option>
+              <option value="c">Grade neon</option>
+            </select>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          <button
+            type="submit"
+            disabled={savingIdle}
+            className="rounded-lg bg-blue-900 px-4 py-2 text-sm font-semibold text-amber-300 disabled:opacity-60 dark:bg-blue-800"
+          >
+            {savingIdle ? "Salvando…" : "Salvar"}
+          </button>
+          {idleMsg && <span className={`text-sm ${idleMsg.ok ? "text-green-600" : "text-red-600"}`}>{idleMsg.text}</span>}
+        </div>
       </form>
 
       <form

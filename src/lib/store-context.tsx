@@ -30,6 +30,10 @@ export type Store = {
   mp_pix_enabled: boolean;
   mp_token_set: boolean;
   mp_pix_auto_finalize: boolean;
+  // Tela de descanso do PDV (aparece depois de um tempo sem mexer no caixa)
+  pdv_idle_enabled: boolean;
+  pdv_idle_minutes: number;
+  pdv_idle_style: "a" | "b" | "c" | "todos";
   // O PIN em si fica num cofre no banco; aqui só se sabe se a loja tem um.
   settings_pin_set: boolean;
 };
