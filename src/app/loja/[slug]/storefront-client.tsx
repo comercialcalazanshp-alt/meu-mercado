@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { useSearchParams } from "next/navigation";
 import { getSupabase } from "@/lib/supabase";
+import { getPublicSupabase } from "@/lib/supabase-public";
 import { getCustomerSupabase } from "@/lib/supabase-customer";
 import { BannerOverlay } from "@/components/BannerOverlay";
 import {
@@ -787,7 +788,7 @@ export default function StorefrontClient({
   async function handleSubmitReview(productId: string) {
     if (!reviewerName.trim() || submittingReview) return;
     setSubmittingReview(true);
-    const { data, error: reviewError } = await getSupabase()
+    const { data, error: reviewError } = await getPublicSupabase()
       .from("reviews")
       .insert({
         store_id: store.id,

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 export default async function Home() {
   const { count } = await getSupabase()
     .from("stores")
-    .select("*", { count: "exact", head: true });
+    .select("id", { count: "exact", head: true });
 
   return (
     <div className="flex flex-1 flex-col items-center justify-center bg-slate-50 px-6 py-24 text-center dark:bg-slate-950">

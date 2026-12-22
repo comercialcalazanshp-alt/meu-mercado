@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { getSupabase } from "@/lib/supabase";
+import { getPublicSupabase } from "@/lib/supabase-public";
 import { getCustomerSupabase } from "@/lib/supabase-customer";
 import {
   type Product,
@@ -387,7 +388,7 @@ export default function HubStorefrontClient({ hubStore, modules }: { hubStore: S
     });
     if (catalogs[storeId]?.loaded || catalogs[storeId]?.loading) return;
 
-    const supabase = getSupabase();
+    const supabase = getPublicSupabase();
     // Supabase só devolve até 1000 linhas por consulta — sem paginar, loja
     // com catálogo grande sumia com produto na vitrine do Hub.
     async function fetchAllProducts(): Promise<{ data: Product[]; error: unknown }> {
