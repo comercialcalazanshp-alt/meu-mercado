@@ -87,6 +87,14 @@ type RecentSale = {
   payment_split: { method: string; amount: number }[] | null;
   created_at: string;
   status: string;
+  discount_amount: number | null;
+  items: {
+    name: string;
+    quantity: number;
+    price: number;
+    line_total?: number;
+    sold_by_weight?: boolean;
+  }[];
 };
 
 type CreditCustomer = {
@@ -198,6 +206,14 @@ function IconSearch({ className }: { className?: string }) {
     <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
       <circle cx="11" cy="11" r="7" stroke="currentColor" strokeWidth="2" />
       <path d="M21 21l-4.3-4.3" stroke="currentColor" strokeWidth="2" strokeLinecap="round" />
+    </svg>
+  );
+}
+function IconEye({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" className={className} aria-hidden="true">
+      <path d="M2.5 12S6 5.5 12 5.5 21.5 12 21.5 12 18 18.5 12 18.5 2.5 12 2.5 12z" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="3" stroke="currentColor" strokeWidth="1.8" />
     </svg>
   );
 }
@@ -460,6 +476,8 @@ export default function Pdv() {
   const [sellerEmail, setSellerEmail] = useState<string | null>(null);
   const [canVoidSales, setCanVoidSales] = useState(false);
   const [voidingSaleId, setVoidingSaleId] = useState<string | null>(null);
+  // Venda com os itens abertos na lista "Vendas de hoje" (botão do olho).
+  const [openSaleId, setOpenSaleId] = useState<string | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
   const [creditSearch, setCreditSearch] = useState("");
   const [creditMatches, setCreditMatches] = useState<CreditCustomer[]>([]);
@@ -565,7 +583,7 @@ export default function Pdv() {
     startOfDay.setHours(0, 0, 0, 0);
     const { data } = await getSupabase()
       .from("orders")
-      .select("id, total, payment_method, payment_split, created_at, status")
+      .select("id, total, payment_method, payment_split, created_at, status, items, discount_amount")
       .eq("store_id", store.id)
       .eq("channel", "balcao")
       .gte("created_at", startOfDay.toISOString())
@@ -2489,7 +2507,8 @@ export default function Pdv() {
             </summary>
             <div className="space-y-1 border-t border-white/[0.06] px-4 py-3 text-sm">
               {recentSales.map((sale) => (
-                <div key={sale.id} className="flex items-center justify-between gap-2 text-white/40">
+                <div key={sale.id}>
+                <div className="flex items-center justify-between gap-2 text-white/40">
                   <span className={sale.status === "cancelado" ? "line-through opacity-50" : ""}>
                     {new Date(sale.created_at).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
                     {" · "}
@@ -2507,6 +2526,18 @@ export default function Pdv() {
                     >
                       {formatCurrency(sale.total)}
                     </span>
+                    <button
+                      type="button"
+                      onClick={() => setOpenSaleId((open) => (open === sale.id ? null : sale.id))}
+                      aria-expanded={openSaleId === sale.id}
+                      aria-label={`Ver os itens da venda de ${formatCurrency(sale.total)}`}
+                      title="Ver os itens dessa venda"
+                      className={`rounded-lg p-1.5 transition hover:bg-white/10 hover:text-[var(--pdv-tx,#F5F3EF)] ${
+                        openSaleId === sale.id ? "bg-white/10 text-[var(--pdv-tx,#F5F3EF)]" : "text-white/45"
+                      }`}
+                    >
+                      <IconEye className="h-4 w-4" />
+                    </button>
                     {sale.status === "cancelado" ? (
                       <span className="text-xs text-[var(--pdv-bad,#FF5C68)]">estornada</span>
                     ) : (
@@ -2521,6 +2552,34 @@ export default function Pdv() {
                       )
                     )}
                   </div>
+                </div>
+                {openSaleId === sale.id && (
+                  <ul className="mb-2 mt-1 space-y-1 rounded-xl border border-white/[0.08] bg-white/[0.03] px-3 py-2 text-white/60">
+                    {(sale.items ?? []).map((item, i) => (
+                      <li key={i} className="flex items-start justify-between gap-3">
+                        <span className="min-w-0">
+                          <span className="tabular-nums text-[var(--pdv-tx,#F5F3EF)]">
+                            {item.sold_by_weight
+                              ? `${item.quantity.toLocaleString("pt-BR", { maximumFractionDigits: 3 })} kg`
+                              : `${item.quantity}x`}
+                          </span>{" "}
+                          {item.name}
+                          <span className="text-white/30">
+                            {" "}
+                            ({formatCurrency(item.price)} {item.sold_by_weight ? "o kg" : "cada"})
+                          </span>
+                        </span>
+                        <span className="shrink-0 tabular-nums">{formatCurrency(item.line_total ?? item.price * item.quantity)}</span>
+                      </li>
+                    ))}
+                    {Number(sale.discount_amount) > 0 && (
+                      <li className="flex justify-between gap-3 border-t border-white/[0.06] pt-1">
+                        <span>Desconto</span>
+                        <span className="shrink-0 tabular-nums">− {formatCurrency(Number(sale.discount_amount))}</span>
+                      </li>
+                    )}
+                  </ul>
+                )}
                 </div>
               ))}
             </div>
